@@ -199,3 +199,243 @@ export function authErrorText(code) {
   if (code === 'auth/network-request-failed') return '連不上網路，請檢查網路後再試';
   return '登入失敗，請再試一次';
 }
+
+// ================= 額外功能 =================
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+function dayNumber(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / DAY_MS;
+}
+export const WEEKDAY_NAMES = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+// ---------- Story #13：這筆等於工作幾小時 ----------
+
+// 四捨五入到 0.1 小時；沒有時薪回傳 null
+export function hoursOf(amount, wage) {
+  if (!Number.isInteger(wage) || wage <= 0) return null;
+  return Math.round(amount * 10 / wage) / 10;
+}
+
+export function parseWage(text) {
+  const s = String(text).replace(/[,，\s]/g, '');
+  if (s === '') return { value: null };
+  const n = parseAmount(s, false);
+  if (n === null) return { error: '時薪要是大於 0 的整數，或留空代表不使用' };
+  return { value: n };
+}
+
+// ---------- Story #15：消費心情 ----------
+
+export const MOODS = { happy: '開心', normal: '日常', stress: '壓力', impulse: '衝動' };
+
+export function moodStats(txs, month) {
+  const exp = txs.filter(function (t) { return t.type === 'expense' && monthOf(t.date) === month; });
+  const total = exp.reduce(function (s, t) { return s + t.amount; }, 0);
+  const imp = exp.filter(function (t) { return t.mood === 'impulse'; });
+  const impTotal = imp.reduce(function (s, t) { return s + t.amount; }, 0);
+  // 最容易衝動的星期幾：筆數最多，一樣多比金額
+  const byDay = new Map();
+  imp.forEach(function (t) {
+    const d = new Date(dayNumber(t.date) * DAY_MS).getUTCDay();
+    const v = byDay.get(d) || { count: 0, amount: 0 };
+    byDay.set(d, { count: v.count + 1, amount: v.amount + t.amount });
+  });
+  let topDay = null;
+  byDay.forEach(function (v, d) {
+    if (topDay === null || v.count > byDay.get(topDay).count ||
+        (v.count === byDay.get(topDay).count && v.amount > byDay.get(topDay).amount)) topDay = d;
+  });
+  return { count: imp.length, amount: impTotal, pct: percent(impTotal, total), topDay: topDay === null ? null : WEEKDAY_NAMES[topDay] };
+}
+
+// ---------- Story #12：複利／定期定額 ----------
+
+// 每月月底投入、按月複利，回傳四捨五入的整數元
+export function compoundFV(monthly, annualPct, years) {
+  const r = annualPct / 100 / 12;
+  const n = years * 12;
+  return Math.round(r === 0 ? monthly * n : monthly * (Math.pow(1 + r, n) - 1) / r);
+}
+
+// 每年年底的累積金額（畫曲線用）
+export function compoundSeries(monthly, annualPct, years) {
+  const out = [];
+  for (let y = 0; y <= years; y++) out.push(compoundFV(monthly, annualPct, y));
+  return out;
+}
+
+export function validateSimulation(monthlyText, yearsText) {
+  const monthly = parseAmount(monthlyText, false);
+  const years = parseAmount(yearsText, false);
+  if (monthly === null || years === null || years > 50) return { error: '每月金額要大於 0，年數 1 到 50 年' };
+  return { value: { monthly: monthly, years: years } };
+}
+
+// ---------- Story #11：拿鐵因子雷達 ----------
+
+// 近 30 天（含今天）同一個項目、單筆 200 元以下、出現 8 次以上
+export function latteFactors(txs, today) {
+  const end = dayNumber(today);
+  const groups = new Map();
+  txs.forEach(function (t) {
+    const name = (t.item || '').trim();
+    if (t.type !== 'expense' || name === '' || t.amount > 200) return;
+    const d = dayNumber(t.date);
+    if (d > end || d <= end - 30) return;
+    const g = groups.get(name) || { item: name, count: 0, total: 0 };
+    g.count += 1;
+    g.total += t.amount;
+    groups.set(name, g);
+  });
+  return Array.from(groups.values()).filter(function (g) { return g.count >= 8; })
+    .map(function (g) { return Object.assign(g, { yearly: g.total * 12, fv10: compoundFV(g.total, 5, 10) }); })
+    .sort(function (a, b) { return b.total - a.total; });
+}
+
+// ---------- Story #7：投資組合 ----------
+
+// 每股價格最多 2 位小數；內部用「分」整數計算，避免小數誤差
+export function priceToCents(text) {
+  const s = String(text).replace(/[,，\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const cents = Math.round(Number(s) * 100);
+  return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
+}
+
+export function centsText(cents) {
+  return (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+
+// 交易 → 持股。買進：平均成本＝（原成本＋這次金額）÷ 新股數；賣出不改平均成本
+export function holdingsFrom(trades) {
+  const map = new Map();
+  trades.slice().sort(function (a, b) {
+    return a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || '');
+  }).forEach(function (t) {
+    const h = map.get(t.code) || { code: t.code, name: t.name, shares: 0, costCents: 0 };
+    if (t.side === 'buy') {
+      h.costCents += t.shares * t.priceCents;
+      h.shares += t.shares;
+    } else {
+      const avg = h.shares > 0 ? h.costCents / h.shares : 0;
+      h.costCents -= Math.round(avg * t.shares);
+      h.shares -= t.shares;
+    }
+    h.name = t.name || h.name;
+    map.set(t.code, h);
+  });
+  return Array.from(map.values()).filter(function (h) { return h.shares > 0; })
+    .map(function (h) { return Object.assign(h, { avgCents: Math.round(h.costCents / h.shares) }); });
+}
+
+export function validateTrade(input, holdings) {
+  const code = input.code.trim().toUpperCase();
+  if (!/^[0-9A-Z]{1,10}$/.test(code)) return { field: 'code', error: '請輸入股票代號，例如 0050' };
+  const name = input.name.trim();
+  if (name === '' || name.length > 20) return { field: 'name', error: '請輸入名稱（20 字以內）' };
+  if (input.side !== 'buy' && input.side !== 'sell') return { field: 'side', error: '請選擇買進或賣出' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { field: 'date', error: '請選擇日期' };
+  const shares = parseAmount(input.shares, false);
+  if (shares === null) return { field: 'shares', error: '股數要是大於 0 的整數' };
+  const priceCents = priceToCents(input.price);
+  if (priceCents === null) return { field: 'price', error: '每股價格要大於 0，最多 2 位小數' };
+  if (input.side === 'sell') {
+    const h = holdings.find(function (x) { return x.code === code; });
+    const owned = h ? h.shares : 0;
+    if (shares > owned) return { field: 'shares', error: '賣出股數不能超過持有的 ' + owned + ' 股' };
+  }
+  return { value: { code: code, name: name, side: input.side, date: input.date, shares: shares, priceCents: priceCents } };
+}
+
+// prices：{ 代號: { priceCents, asOf } }。沒有現價的用成本計、損益 0
+export function portfolio(holdings, prices) {
+  const rows = holdings.map(function (h) {
+    const p = prices[h.code];
+    const hasPrice = !!(p && p.priceCents > 0);
+    const value = Math.round(h.shares * (hasPrice ? p.priceCents : h.avgCents) / 100);
+    const cost = Math.round(h.costCents / 100);
+    return {
+      code: h.code, name: h.name, shares: h.shares, avgCents: h.avgCents, hasPrice: hasPrice,
+      priceCents: hasPrice ? p.priceCents : null, asOf: hasPrice ? p.asOf : null,
+      value: value, cost: cost, gain: value - cost, gainPct: cost === 0 ? null : Math.round((value - cost) / cost * 10000) / 100
+    };
+  });
+  const value = rows.reduce(function (s, r) { return s + r.value; }, 0);
+  const cost = rows.reduce(function (s, r) { return s + r.cost; }, 0);
+  return { rows: rows, value: value, cost: cost, gain: value - cost, gainPct: cost === 0 ? null : Math.round((value - cost) / cost * 10000) / 100 };
+}
+
+// ---------- Story #10：財務健康分數 ----------
+
+// 最近 3 個完整月份（有記帳的）；一個都沒有就用本月，並標示資料月數
+export function healthScore(accounts, txs, investValue, today) {
+  const thisMonth = monthOf(today);
+  const withData = new Set(txs.map(function (t) { return monthOf(t.date); }));
+  let months = [];
+  let m = thisMonth;
+  for (let i = 0; i < 3; i++) { m = prevMonth(m); if (withData.has(m)) months.push(m); }
+  if (months.length === 0 && withData.has(thisMonth)) months = [thisMonth];
+  const inMonths = function (t) { return months.includes(monthOf(t.date)); };
+  const income = txs.filter(function (t) { return t.type === 'income' && inMonths(t); }).reduce(function (s, t) { return s + t.amount; }, 0);
+  const expense = txs.filter(function (t) { return t.type === 'expense' && inMonths(t); }).reduce(function (s, t) { return s + t.amount; }, 0);
+  const avgExpense = months.length ? expense / months.length : 0;
+
+  const o = overview(accounts, txs);
+  const cashLike = o.assets;
+  const assets = o.assets + investValue;
+  const liabilities = o.liabilities;
+  const net = assets - liabilities;
+
+  const savingRate = income > 0 ? (income - expense) / income * 100 : null;   // 沒有收入：0 分，顯示「沒有收入資料」
+  const emergency = avgExpense > 0 ? cashLike / avgExpense : (cashLike > 0 ? Infinity : 0);
+  const debtRatio = assets > 0 ? liabilities / assets * 100 : (liabilities > 0 ? Infinity : 0);
+  const investRatio = net > 0 ? investValue / net * 100 : (investValue > 0 ? Infinity : 0);
+
+  const items = [
+    { key: 'saving', label: '儲蓄率', value: savingRate,
+      score: savingRate === null ? 0 : savingRate >= 20 ? 25 : savingRate >= 10 ? 15 : savingRate >= 0 ? 5 : 0 },
+    { key: 'emergency', label: '緊急預備金', value: emergency,
+      score: emergency >= 6 ? 25 : emergency >= 3 ? 15 : emergency >= 1 ? 5 : 0 },
+    { key: 'debt', label: '負債比', value: debtRatio,
+      score: debtRatio <= 10 ? 25 : debtRatio <= 30 ? 15 : debtRatio <= 50 ? 5 : 0 },
+    { key: 'invest', label: '投資比例', value: investRatio,
+      score: investValue <= 0 ? 0 : investRatio >= 10 && investRatio <= 70 ? 25 : investRatio <= 90 ? 15 : 5 }
+  ];
+  const tips = {
+    saving: '儲蓄率偏低：先從預算超支的分類開始省，目標是收入的 20%',
+    emergency: '緊急預備金不夠：先把現金存到 6 個月的生活費，再考慮投資',
+    debt: '負債比偏高：優先繳清信用卡，避免循環利息',
+    invest: investValue <= 0
+      ? (emergency >= 6 ? '還沒有投資：緊急預備金已經足夠，可以考慮每月定期定額' : '還沒有投資：先把緊急預備金存到 6 個月，再開始每月定期定額')
+      : '投資比例偏低：緊急預備金足夠的話，可以提高每月定期定額'
+  };
+  if (investValue > 0 && investRatio > 70) tips.invest = '投資占淨資產太高：保留足夠現金，避免市場下跌時被迫賣出';
+  const lowest = items.reduce(function (a, b) { return b.score < a.score ? b : a; });
+  return {
+    months: months.length, income: income, expense: expense, avgExpense: Math.round(avgExpense),
+    items: items, total: items.reduce(function (s, i) { return s + i.score; }, 0),
+    tip: lowest.score === 25 ? '四項都拿到滿分，繼續保持！' : tips[lowest.key]
+  };
+}
+
+// ---------- Story #14：想買清單＋冷靜期 ----------
+
+export const COOLING_DAYS = 7;
+
+export function validateWish(input) {
+  const name = input.name.trim();
+  if (name === '' || name.length > 30) return { field: 'name', error: '請輸入品名（30 字以內）' };
+  const price = parseAmount(input.price, false);
+  if (price === null) return { field: 'price', error: '請輸入大於 0 的整數金額' };
+  return { value: { name: name, price: price } };
+}
+
+// 加入那天算第 0 天，第 7 天起可以決定
+export function coolingLeft(addedDate, today) {
+  return Math.max(0, COOLING_DAYS - (dayNumber(today) - dayNumber(addedDate)));
+}
+
+export function savedByCooling(wishes) {
+  return wishes.reduce(function (s, w) { return w.status === 'skipped' ? s + w.price : s; }, 0);
+}

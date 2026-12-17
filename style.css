@@ -113,12 +113,13 @@ button:disabled { opacity: 0.6; cursor: wait; }
 }
 
 /* ---------- 分頁 ---------- */
+/* 9 個分頁：寬度不夠時換行，每個分頁都看得到 */
 .tabs {
-  display: flex; gap: 4px; margin-bottom: 16px; overflow-x: auto;
+  display: flex; flex-wrap: wrap; gap: 0 4px; margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
 }
 .tabs a {
-  flex: 1; min-width: 56px; text-align: center; padding: 10px 4px;
+  flex: 1 0 18%; text-align: center; padding: 10px 4px;
   color: var(--muted); text-decoration: none; font-weight: 600;
   border-bottom: 3px solid transparent; white-space: nowrap;
 }
@@ -205,3 +206,62 @@ button:disabled { opacity: 0.6; cursor: wait; }
   .user-email { max-width: 140px; }
   .actions { flex-direction: column; }
 }
+
+/* ---------- 額外功能 ---------- */
+.callout { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--jade-soft); }
+
+/* Story #15：心情 */
+.moods { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.moods legend { width: 100%; margin-bottom: 4px; font-size: 0.9rem; font-weight: 600; }
+.moods label { position: relative; }
+.moods input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.moods span {
+  display: inline-block; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px;
+  cursor: pointer; color: var(--muted);
+}
+.moods input:checked + span { border-color: var(--ink); background: var(--ink); color: #fff; }
+.moods input[value="impulse"]:checked + span { border-color: var(--neg); background: var(--neg); }
+.moods input:focus-visible + span { outline: 2px solid var(--jade); }
+
+/* Story #7：投資 */
+.holdings { margin: 16px 0 8px; padding: 0; list-style: none; }
+.holding { padding: 12px 0; border-top: 1px solid var(--line); }
+.holding-head { display: flex; justify-content: space-between; gap: 12px; }
+.holding .title { font-weight: 700; overflow-wrap: anywhere; }
+.holding .meta { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.holding .gain { font-weight: 600; font-variant-numeric: tabular-nums; }
+.price-form { display: flex; gap: 8px; margin-top: 8px; }
+.price-form input { min-height: 36px; padding: 4px 8px; }
+.price-form button { flex-shrink: 0; }
+
+/* Story #10：健康分數 */
+.score { margin: 0; font-size: 3.2rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.score small { font-size: 1.1rem; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.scores { margin: 12px 0 0; padding: 0; list-style: none; }
+.scores li { display: grid; grid-template-columns: 6em 1fr auto; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.scores .pts { font-weight: 700; font-variant-numeric: tabular-nums; }
+.scores .s25 { color: var(--pos); }
+.scores .s15 { color: var(--warn); }
+.scores .s5, .scores .s0 { color: var(--neg); }
+
+/* Story #11：拿鐵因子 */
+.latte { margin: 0; padding: 0; list-style: none; }
+.latte li { padding: 8px 0; border-top: 1px solid var(--line); }
+.latte li:first-child { border-top: 0; }
+.latte .title { font-weight: 600; }
+.latte .meta { color: var(--muted); font-size: 0.85rem; }
+
+/* Story #12：模擬 */
+.sim-rows { margin: 8px 0 12px; padding: 0; list-style: none; }
+.sim-rows li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; }
+.swatch { width: 14px; height: 4px; border-radius: 2px; }
+.swatch.c0, .chart .line.c0 { background: #8a9a92; stroke: #8a9a92; }
+.swatch.c1, .chart .line.c1 { background: var(--jade); stroke: var(--jade); }
+.swatch.c2, .chart .line.c2 { background: #c98a12; stroke: #c98a12; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .line { fill: none; stroke-width: 3; stroke-linejoin: round; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart text { font-size: 13px; fill: var(--muted); }
+
+/* Story #14：想買清單 */
+.ledger li.done .title { color: var(--muted); text-decoration: line-through; }

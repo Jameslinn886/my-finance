@@ -49,6 +49,10 @@
         <a href="#tx" data-view="tx">記帳</a>
         <a href="#report" data-view="report">月報</a>
         <a href="#budget" data-view="budget">預算</a>
+        <a href="#invest" data-view="invest">投資</a>
+        <a href="#health" data-view="health">健康</a>
+        <a href="#sim" data-view="sim">試算</a>
+        <a href="#wish" data-view="wish">想買</a>
         <a href="#accounts" data-view="accounts">帳戶</a>
       </nav>
 
@@ -61,6 +65,7 @@
             <div><dt>總資產</dt><dd id="ov-assets"></dd></div>
             <div><dt>總負債</dt><dd id="ov-liabilities"></dd></div>
           </dl>
+          <p id="ov-split" class="muted small" hidden></p>
         </div>
         <p id="ov-empty" class="muted" hidden>還沒有帳戶。先到「<a href="#accounts">帳戶</a>」新增你的現金、銀行或信用卡。</p>
         <div id="ov-groups"></div>
@@ -108,6 +113,14 @@
             <span>備註（選填）</span>
             <input id="tx-note" type="text" maxlength="100" autocomplete="off">
           </label>
+          <!-- Story #15：消費心情（只有支出） -->
+          <fieldset class="field moods" id="tx-mood-wrap">
+            <legend>這筆的心情</legend>
+            <label><input type="radio" name="tx-mood" value="happy"><span>開心</span></label>
+            <label><input type="radio" name="tx-mood" value="normal" checked><span>日常</span></label>
+            <label><input type="radio" name="tx-mood" value="stress"><span>壓力</span></label>
+            <label><input type="radio" name="tx-mood" value="impulse"><span>衝動</span></label>
+          </fieldset>
           <p id="tx-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">新增</button>
         </form>
@@ -140,6 +153,9 @@
             <h3>支出分類</h3>
             <ul id="rp-cats" class="bars"></ul>
             <p class="muted small">轉帳（例如提款、繳卡費）不算收入或支出。</p>
+            <p id="rp-hours" class="callout" hidden></p>
+            <h3>消費心情</h3>
+            <p id="rp-mood"></p>
           </div>
         </div>
       </section>
@@ -154,6 +170,102 @@
             <p id="budget-error" class="error" role="alert" hidden></p>
             <button type="submit" class="primary">儲存預算</button>
           </form>
+        </div>
+      </section>
+
+      <!-- ===== Story #7：投資組合 ===== -->
+      <section id="view-invest" class="view" hidden>
+        <div class="panel">
+          <h2>投資組合</h2>
+          <p id="inv-empty" class="muted" hidden>還沒有持股。在下面記一筆買進。</p>
+          <dl class="trio" id="inv-summary">
+            <div><dt>市值</dt><dd id="inv-value"></dd></div>
+            <div><dt>成本</dt><dd id="inv-cost"></dd></div>
+            <div><dt>未實現損益</dt><dd id="inv-gain"></dd></div>
+          </dl>
+          <ul id="inv-list" class="holdings"></ul>
+          <p class="muted small">不計手續費、交易稅與股利。現價要自己更新，損益以最後更新的現價計算。</p>
+        </div>
+        <form id="trade-form" class="panel" novalidate>
+          <h2>記一筆買賣</h2>
+          <fieldset class="segmented" id="trade-side">
+            <legend class="sr-only">買進或賣出</legend>
+            <label><input type="radio" name="trade-side" value="buy" checked><span>買進</span></label>
+            <label><input type="radio" name="trade-side" value="sell"><span>賣出</span></label>
+          </fieldset>
+          <div class="row">
+            <label class="field"><span>代號</span><input id="trade-code" type="text" maxlength="10" placeholder="例：0050" autocomplete="off"></label>
+            <label class="field"><span>名稱</span><input id="trade-name" type="text" maxlength="20" placeholder="例：元大台灣50" autocomplete="off"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span>股數</span><input id="trade-shares" type="text" inputmode="numeric" placeholder="例：1000" autocomplete="off"></label>
+            <label class="field"><span>每股價格（元）</span><input id="trade-price" type="text" inputmode="decimal" placeholder="例：180" autocomplete="off"></label>
+          </div>
+          <label class="field"><span>日期</span><input id="trade-date" type="date"></label>
+          <p id="trade-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">新增</button>
+        </form>
+        <div class="panel">
+          <h2>交易紀錄</h2>
+          <p id="trade-empty" class="muted" hidden>還沒有交易。</p>
+          <ul id="trade-list" class="ledger"></ul>
+        </div>
+      </section>
+
+      <!-- ===== Story #10、#11：財務健康 ===== -->
+      <section id="view-health" class="view" hidden>
+        <div class="panel">
+          <h2>財務健康分數</h2>
+          <p id="hs-empty" class="muted" hidden>還沒有記帳，記一個月之後再來看分數。</p>
+          <div id="hs-body">
+            <p class="score"><span id="hs-total"></span><small>／100</small></p>
+            <p id="hs-note" class="muted small"></p>
+            <ul id="hs-items" class="scores"></ul>
+            <p id="hs-tip" class="callout"></p>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>拿鐵因子雷達</h2>
+          <p class="muted small">近 30 天、同一個項目、單筆 200 元以下、出現 8 次以上的小額消費。</p>
+          <ul id="latte-list" class="latte"></ul>
+        </div>
+      </section>
+
+      <!-- ===== Story #12：複利／定期定額模擬 ===== -->
+      <section id="view-sim" class="view" hidden>
+        <form id="sim-form" class="panel" novalidate>
+          <h2>定期定額模擬</h2>
+          <div class="row">
+            <label class="field"><span>每月投入（元）</span><input id="sim-monthly" type="text" inputmode="numeric" value="5000" autocomplete="off"></label>
+            <label class="field"><span>年數</span><input id="sim-years" type="text" inputmode="numeric" value="20" autocomplete="off"></label>
+          </div>
+          <p id="sim-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">試算</button>
+          <p class="muted small">每月月底投入、按月複利，比較年化報酬 3%、6%、8%。</p>
+        </form>
+        <div class="panel" id="sim-result" hidden>
+          <p id="sim-principal" class="muted"></p>
+          <ul id="sim-rows" class="sim-rows"></ul>
+          <div id="sim-chart" class="chart" role="img" aria-label="三種報酬率的成長曲線"></div>
+        </div>
+      </section>
+
+      <!-- ===== Story #14：想買清單＋冷靜期 ===== -->
+      <section id="view-wish" class="view" hidden>
+        <form id="wish-form" class="panel" novalidate>
+          <h2>想買清單</h2>
+          <p class="muted small">想買的東西先放 7 天，第 7 天再決定要不要買。</p>
+          <div class="row">
+            <label class="field"><span>品名</span><input id="wish-name" type="text" maxlength="30" placeholder="例：AirPods Pro" autocomplete="off"></label>
+            <label class="field"><span>金額（元）</span><input id="wish-price" type="text" inputmode="numeric" placeholder="例：7490" autocomplete="off"></label>
+          </div>
+          <p id="wish-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">加入</button>
+        </form>
+        <div class="panel">
+          <p id="wish-saved" class="callout"></p>
+          <p id="wish-empty" class="muted" hidden>清單是空的。</p>
+          <ul id="wish-list" class="ledger"></ul>
         </div>
       </section>
 
@@ -182,6 +294,16 @@
           </div>
           <p id="account-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">新增</button>
+        </form>
+        <!-- Story #13：時薪設定 -->
+        <form id="wage-form" class="panel" novalidate>
+          <h2>設定</h2>
+          <label class="field">
+            <span>時薪（元，選填）</span>
+            <input id="wage" type="text" inputmode="numeric" placeholder="例：200；留空就不顯示「等於工作幾小時」" autocomplete="off">
+          </label>
+          <p id="wage-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="secondary">儲存</button>
         </form>
         <div class="panel">
           <h2>我的帳戶</h2>

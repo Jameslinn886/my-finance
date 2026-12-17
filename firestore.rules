@@ -21,7 +21,7 @@ service cloud.firestore {
     }
 
     function validTransaction(d) {
-      return d.keys().hasOnly(['type', 'amount', 'date', 'accountId', 'toAccountId', 'category', 'item', 'note', 'createdAt'])
+      return d.keys().hasOnly(['type', 'amount', 'date', 'accountId', 'toAccountId', 'category', 'item', 'note', 'mood', 'createdAt'])
         && d.type in ['income', 'expense', 'transfer']
         && d.amount is int && d.amount > 0
         && isDate(d.date)
@@ -29,12 +29,24 @@ service cloud.firestore {
         && d.item is string && d.item.size() <= 40
         && d.note is string && d.note.size() <= 100
         && d.createdAt is string
+        && (!('mood' in d) || (d.type == 'expense' && d.mood in ['happy', 'normal', 'stress', 'impulse']))
         && (d.type == 'transfer'
               ? d.toAccountId is string && d.toAccountId != d.accountId && d.category == ''
               : !('toAccountId' in d)
                 && (d.type == 'expense'
                       ? d.category in ['飲食', '交通', '購物', '娛樂', '居住', '學習', '醫療', '其他']
                       : d.category in ['薪水', '家教', '獎學金', '投資', '其他']));
+    }
+
+    function validTrade(d) {
+      return d.keys().hasOnly(['code', 'name', 'side', 'date', 'shares', 'priceCents', 'createdAt'])
+        && d.code is string && d.code.matches('[0-9A-Z]{1,10}')
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 20
+        && d.side in ['buy', 'sell']
+        && isDate(d.date)
+        && d.shares is int && d.shares > 0
+        && d.priceCents is int && d.priceCents > 0
+        && d.createdAt is string;
     }
 
     match /users/{uid} {
@@ -46,6 +58,43 @@ service cloud.firestore {
       match /transactions/{id} {
         allow read, delete: if isOwner(uid);
         allow create: if isOwner(uid) && validTransaction(request.resource.data);
+      }
+      // Story #7：投資交易只能新增、刪除；現價（文件編號是代號）可以更新
+      match /trades/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid) && validTrade(request.resource.data);
+      }
+      match /prices/{code} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && code.matches('[0-9A-Z]{1,10}')
+          && request.resource.data.keys().hasOnly(['priceCents', 'asOf', 'method', 'updatedAt'])
+          && request.resource.data.priceCents is int && request.resource.data.priceCents > 0
+          && isDate(request.resource.data.asOf)
+          && request.resource.data.method in ['manual', 'ai']
+          && request.resource.data.updatedAt is string;
+      }
+      // Story #14：想買清單；更新只能把「等待中」改成買了或不買了
+      match /wishlist/{id} {
+        allow read, delete: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['name', 'price', 'addedAt', 'status', 'endedAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
+          && request.resource.data.price is int && request.resource.data.price > 0
+          && isDate(request.resource.data.addedAt)
+          && request.resource.data.status == 'waiting' && request.resource.data.endedAt == null;
+        allow update: if isOwner(uid)
+          && resource.data.status == 'waiting'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
+          && request.resource.data.status in ['bought', 'skipped']
+          && isDate(request.resource.data.endedAt);
+      }
+      // Story #13：設定（時薪）
+      match /settings/profile {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['hourlyWage'])
+          && (request.resource.data.hourlyWage == null
+              || (request.resource.data.hourlyWage is int && request.resource.data.hourlyWage > 0));
       }
       // 預算：文件編號就是分類，可以改金額
       match /budgets/{category} {

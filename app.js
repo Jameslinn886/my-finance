@@ -1,4 +1,4 @@
-// 錢跡：個人理財帳本（基本功能 Story #1–#6）
+// 錢跡：個人理財帳本（Story #1–#7、#10–#15）
 // 使用者輸入一律用 textContent 顯示，不用 innerHTML；金額一律用整數元。計算都在 calc.js。
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
@@ -7,13 +7,16 @@ import {
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {
-  getFirestore, collection, doc, addDoc, setDoc, deleteDoc, onSnapshot, writeBatch
+  getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
 import {
   ACCOUNT_TYPES, ACCOUNT_TYPE_ORDER, EXPENSE_CATEGORIES, INCOME_CATEGORIES, TX_TYPES,
   money, signedMoney, monthOf, validateAccount, validateTransaction, parseBudget,
-  balances, txCountByAccount, overview, monthReport, budgetStatus, authErrorText
+  balances, txCountByAccount, overview, monthReport, budgetStatus, authErrorText,
+  MOODS, hoursOf, parseWage, moodStats, compoundFV, compoundSeries, validateSimulation, latteFactors,
+  priceToCents, centsText, holdingsFrom, validateTrade, portfolio, healthScore,
+  validateWish, coolingLeft, savedByCooling, COOLING_DAYS
 } from './calc.js';
 
 const app = initializeApp(firebaseConfig);
@@ -22,7 +25,7 @@ const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: 'select_account' });
 
-const VIEWS = ['overview', 'tx', 'report', 'budget', 'accounts'];
+const VIEWS = ['overview', 'tx', 'report', 'budget', 'invest', 'health', 'sim', 'wish', 'accounts'];
 const WEEKDAYS = '日一二三四五六';
 
 // ================= 狀態 =================
@@ -31,7 +34,12 @@ let user = null;
 let accounts = [];
 let txs = [];
 let budgets = {};          // { 分類: 金額 }
-let loaded = { accounts: false, txs: false, budgets: false };
+let trades = [];           // Story #7
+let prices = {};           // { 代號: { priceCents, asOf } }
+let wishes = [];           // Story #14
+let wage = null;           // Story #13：時薪
+let pendingWishId = null;  // 從想買清單按「買了」帶到記帳表單
+let loaded = { accounts: false, txs: false, budgets: false, trades: false, wishes: false };
 let unsubs = [];
 
 // ================= 小工具 =================
@@ -167,7 +175,12 @@ function stopListeners() {
   accounts = [];
   txs = [];
   budgets = {};
-  loaded = { accounts: false, txs: false, budgets: false };
+  trades = [];
+  prices = {};
+  wishes = [];
+  wage = null;
+  pendingWishId = null;
+  loaded = { accounts: false, txs: false, budgets: false, trades: false, wishes: false };
 }
 
 onAuthStateChanged(auth, function (u) {
@@ -181,6 +194,15 @@ onAuthStateChanged(auth, function (u) {
   $('user-email').textContent = u.email || '';
   clearError($('login-error'));
 
+  listenRetries = 0;
+  startListeners(u);
+  resetForms();
+  route();
+});
+
+function startListeners(u) {
+  unsubs.forEach(function (x) { x(); });
+  unsubs = [];
   // 所有資料都在 users/{uid} 底下，只抓自己的
   const byCreated = function (a, b) { return (a.createdAt || '').localeCompare(b.createdAt || ''); };
   unsubs.push(onSnapshot(userCol('accounts'), function (snap) {
@@ -199,11 +221,42 @@ onAuthStateChanged(auth, function (u) {
     loaded.budgets = true;
     render();
   }, onListenError));
-  resetForms();
-  route();
-});
+  unsubs.push(onSnapshot(userCol('trades'), function (snap) {
+    trades = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+    loaded.trades = true;
+    render();
+  }, onListenError));
+  unsubs.push(onSnapshot(userCol('prices'), function (snap) {
+    prices = {};
+    snap.docs.forEach(function (d) { prices[d.id] = d.data(); });
+    render();
+  }, onListenError));
+  unsubs.push(onSnapshot(userCol('wishlist'), function (snap) {
+    wishes = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); })
+      .sort(function (a, b) { return (b.addedAt || '').localeCompare(a.addedAt || ''); });
+    loaded.wishes = true;
+    render();
+  }, onListenError));
+  unsubs.push(onSnapshot(doc(db, 'users', user.uid, 'settings', 'profile'), function (snap) {
+    wage = snap.exists() && Number.isInteger(snap.data().hourlyWage) ? snap.data().hourlyWage : null;
+    if (document.activeElement !== $('wage')) $('wage').value = wage ? String(wage) : '';
+    render();
+  }, onListenError));
+}
 
+// 監聽被拒（例如規則剛更新、還沒生效）時，Firestore 會停止監聽；隔幾秒重新連一次，最多 3 次
+let listenRetries = 0;
+let retryTimer = null;
 function onListenError(e) {
+  if (e && e.code === 'permission-denied' && listenRetries < 3 && user && !retryTimer) {
+    listenRetries += 1;
+    const u = user;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (user === u) startListeners(u);
+    }, 5000);
+    return;
+  }
   toast(dbError(e));
 }
 
@@ -234,12 +287,20 @@ function render() {
   if (v === 'tx') { refreshTxSelects(); renderTxList(); }
   if (v === 'report') renderReport();
   if (v === 'budget') renderBudgets();
+  if (v === 'invest') renderInvest();
+  if (v === 'health') renderHealth();
+  if (v === 'wish') renderWishes();
   if (v === 'accounts') renderAccounts();
+}
+
+function investValue() {
+  return portfolio(holdingsFrom(trades), prices).value;
 }
 
 function resetForms() {
   const month = monthOf(localToday());
   $('tx-date').value = localToday();
+  $('trade-date').value = localToday();
   $('tx-month').value = month;
   $('report-month').value = month;
 }
@@ -331,6 +392,7 @@ function refreshTxSelects() {
   $('tx-account-label').textContent = type === 'transfer' ? '轉出帳戶' : '帳戶';
   $('tx-to-wrap').hidden = type !== 'transfer';
   $('tx-cat-wrap').hidden = type === 'transfer';
+  $('tx-mood-wrap').hidden = type !== 'expense';
 }
 
 $('tx-type').addEventListener('change', refreshTxSelects);
@@ -350,6 +412,9 @@ $('tx-form').addEventListener('submit', async function (event) {
     return showError(box, result.error, fields[result.field] || null);
   }
   const t = result.value;
+  // Story #15：支出記下心情（預設日常）
+  if (t.type === 'expense') t.mood = $('tx-form').querySelector('input[name="tx-mood"]:checked').value;
+  const wishId = pendingWishId;
   // Story #6：這一筆讓分類超支時，提示一起說。要在存檔前算：存檔後即時同步會先把這筆加進 txs
   let note = '';
   if (t.type === 'expense') {
@@ -363,6 +428,13 @@ $('tx-form').addEventListener('submit', async function (event) {
     $('tx-amount').value = '';
     $('tx-item').value = '';
     $('tx-note').value = '';
+    $('tx-form').querySelector('input[name="tx-mood"][value="normal"]').checked = true;
+    // Story #14：從想買清單來的，記完帳才把那一項標成「買了」
+    if (wishId) {
+      pendingWishId = null;
+      updateDoc(doc(db, 'users', user.uid, 'wishlist', wishId), { status: 'bought', endedAt: localToday() })
+        .catch(function (e) { toast(dbError(e)); });
+    }
     toast('已新增' + TX_TYPES[t.type] + ' ' + money(t.amount) + ' 元' + note);
     $('tx-month').value = monthOf(t.date);
     renderTxList();
@@ -394,7 +466,12 @@ function renderTxList() {
     const meta = t.type === 'transfer'
       ? accountName(t.accountId) + ' → ' + accountName(t.toAccountId)
       : t.category + '・' + accountName(t.accountId);
-    main.append(el('div', 'title', title), el('div', 'meta', meta + (t.note ? '・' + t.note : '')));
+    const extra = [];
+    if (t.note) extra.push(t.note);
+    if (t.type === 'expense' && t.mood && t.mood !== 'normal') extra.push(MOODS[t.mood]);
+    const hrs = t.type === 'expense' ? hoursOf(t.amount, wage) : null;
+    if (hrs !== null) extra.push('≈ ' + hrs + ' 小時');
+    main.append(el('div', 'title', title), el('div', 'meta', meta + (extra.length ? '・' + extra.join('・') : '')));
     const right = el('div', 'right');
     const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
     right.append(el('span', 'amount' + (t.type === 'income' ? ' pos' : t.type === 'expense' ? ' neg' : ''), sign + money(t.amount)));
@@ -416,9 +493,13 @@ function renderTxList() {
 
 function renderOverview() {
   const o = overview(accounts, txs);
-  $('ov-net').textContent = money(o.net) + ' 元';
-  $('ov-net').classList.toggle('negative', o.net < 0);
-  $('ov-assets').textContent = money(o.assets);
+  const inv = investValue();
+  const net = o.net + inv;
+  $('ov-net').textContent = money(net) + ' 元';
+  $('ov-net').classList.toggle('negative', net < 0);
+  $('ov-assets').textContent = money(o.assets + inv);
+  $('ov-split').hidden = inv === 0;
+  $('ov-split').textContent = '現金類 ' + money(o.assets) + '＋投資 ' + money(inv);
   $('ov-liabilities').textContent = money(o.liabilities);
   $('ov-empty').hidden = !loaded.accounts || accounts.length > 0;
   const box = $('ov-groups');
@@ -461,6 +542,14 @@ function renderReport() {
   else if (r.diff === 0) compare = '支出和上個月一樣';
   else compare = (r.diff > 0 ? '比上個月多花 ' : '比上個月少花 ') + money(Math.abs(r.diff)) + '（' + (r.diffPct > 0 ? '+' : '') + r.diffPct + '%）';
   $('rp-compare').textContent = compare;
+  // Story #13
+  const hrs = hoursOf(r.expense, wage);
+  $('rp-hours').hidden = hrs === null;
+  if (hrs !== null) $('rp-hours').textContent = '本月支出 ' + money(r.expense) + '，等於工作 ' + hrs + ' 小時';
+  // Story #15
+  const ms = moodStats(txs, month);
+  $('rp-mood').textContent = ms.count === 0 ? '這個月沒有衝動消費'
+    : '衝動消費 ' + ms.count + ' 筆、' + money(ms.amount) + ' 元，占支出 ' + ms.pct + '%；最容易衝動的是' + ms.topDay;
   const ul = $('rp-cats');
   ul.replaceChildren();
   if (r.categories.length === 0) ul.append(el('li', 'muted', '這個月沒有支出'));
@@ -543,3 +632,307 @@ $('budget-form').addEventListener('submit', async function (event) {
     btn.disabled = false;
   }
 });
+
+// ================= Story #13：時薪設定 =================
+
+$('wage-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const box = $('wage-error');
+  clearError(box, $('wage-form'));
+  const r = parseWage($('wage').value);
+  if (r.error) return showError(box, r.error, $('wage'));
+  try {
+    await save(setDoc(doc(db, 'users', user.uid, 'settings', 'profile'), { hourlyWage: r.value }));
+    $('wage').blur();
+    toast(r.value ? '已儲存時薪 ' + money(r.value) + ' 元' : '已取消時薪換算');
+  } catch (e) {
+    showError(box, dbError(e), null);
+  }
+});
+
+// ================= Story #7：投資組合 =================
+
+function tradeSide() {
+  return $('trade-form').querySelector('input[name="trade-side"]:checked').value;
+}
+
+$('trade-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const box = $('trade-error');
+  clearError(box, $('trade-form'));
+  const result = validateTrade({
+    code: $('trade-code').value, name: $('trade-name').value, side: tradeSide(), date: $('trade-date').value,
+    shares: $('trade-shares').value, price: $('trade-price').value
+  }, holdingsFrom(trades));
+  if (result.error) {
+    const fields = { code: $('trade-code'), name: $('trade-name'), date: $('trade-date'), shares: $('trade-shares'), price: $('trade-price') };
+    return showError(box, result.error, fields[result.field] || null);
+  }
+  const btn = $('trade-form').querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    await save(addDoc(userCol('trades'), Object.assign({}, result.value, { createdAt: new Date().toISOString() })));
+    ['trade-shares', 'trade-price'].forEach(function (id) { $(id).value = ''; });
+    toast('已記錄' + (result.value.side === 'buy' ? '買進 ' : '賣出 ') + result.value.name + ' ' + result.value.shares + ' 股');
+  } catch (e) {
+    showError(box, dbError(e), null);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function gainClass(n) {
+  return n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+}
+
+function pctText(p) {
+  return p === null ? '' : '（' + (p > 0 ? '+' : '') + p.toFixed(2) + '%）';
+}
+
+function renderInvest() {
+  const pf = portfolio(holdingsFrom(trades), prices);
+  $('inv-empty').hidden = !loaded.trades || pf.rows.length > 0;
+  $('inv-summary').hidden = pf.rows.length === 0;
+  $('inv-value').textContent = money(pf.value);
+  $('inv-cost').textContent = money(pf.cost);
+  $('inv-gain').textContent = signedMoney(pf.gain) + pctText(pf.gainPct);
+  $('inv-gain').className = gainClass(pf.gain);
+  const list = $('inv-list');
+  if (list.contains(document.activeElement)) return;   // 正在輸入現價時不要重畫
+  list.replaceChildren();
+  pf.rows.forEach(function (r) {
+    const li = el('li', 'holding');
+    const head = el('div', 'holding-head');
+    head.append(el('span', 'title', r.code + ' ' + r.name), el('span', 'amount', money(r.value)));
+    const meta = el('div', 'meta', r.shares.toLocaleString('en-US') + ' 股・平均成本 ' + centsText(r.avgCents) +
+      (r.hasPrice ? '・現價 ' + centsText(r.priceCents) + (r.asOf ? '（' + r.asOf + '）' : '') : '・尚未設定現價'));
+    const gain = el('div', 'gain ' + gainClass(r.gain), '未實現損益 ' + signedMoney(r.gain) + pctText(r.gainPct));
+    const form = el('form', 'price-form');
+    form.noValidate = true;
+    const input = el('input');
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    input.placeholder = '輸入現價';
+    input.setAttribute('aria-label', r.code + ' 現價');
+    const btn = el('button', 'link-btn', '更新現價');
+    btn.type = 'submit';
+    form.append(input, btn);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      const cents = priceToCents(input.value);
+      if (cents === null) { toast('現價要大於 0，最多 2 位小數'); input.focus(); return; }
+      save(setDoc(doc(db, 'users', user.uid, 'prices', r.code), { priceCents: cents, asOf: localToday(), method: 'manual', updatedAt: new Date().toISOString() }))
+        .then(function () { input.value = ''; input.blur(); toast(r.code + ' 現價更新為 ' + centsText(cents)); })
+        .catch(function (e) { toast(dbError(e)); });
+    });
+    li.append(head, meta, gain, form);
+    list.append(li);
+  });
+
+  const tl = $('trade-list');
+  tl.replaceChildren();
+  const sorted = trades.slice().sort(function (a, b) { return b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''); });
+  $('trade-empty').hidden = !loaded.trades || sorted.length > 0;
+  sorted.forEach(function (t) {
+    const li = el('li');
+    const main = el('div', 'main');
+    main.append(el('div', 'title', (t.side === 'buy' ? '買進 ' : '賣出 ') + t.code + ' ' + t.name),
+      el('div', 'meta', shortDate(t.date) + '・' + t.shares.toLocaleString('en-US') + ' 股 × ' + centsText(t.priceCents)));
+    const right = el('div', 'right');
+    right.append(el('span', 'amount', money(Math.round(t.shares * t.priceCents / 100))));
+    const del = el('button', 'link-btn danger', '刪除');
+    del.type = 'button';
+    del.addEventListener('click', function () {
+      // 刪掉買進後，如果之後的賣出變成超賣，就不讓刪
+      const rest = trades.filter(function (x) { return x.id !== t.id; });
+      const ok = rest.filter(function (x) { return x.code === t.code; }).sort(function (a, b) { return a.date.localeCompare(b.date) || (a.createdAt || '').localeCompare(b.createdAt || ''); })
+        .reduce(function (acc, x) { if (acc.bad) return acc; acc.shares += x.side === 'buy' ? x.shares : -x.shares; if (acc.shares < 0) acc.bad = true; return acc; }, { shares: 0, bad: false });
+      if (ok.bad) return toast('刪掉這筆買進會讓之後的賣出超過持股，請先刪除那筆賣出');
+      if (!confirm('要刪除這筆交易嗎？')) return;
+      deleteDoc(doc(db, 'users', user.uid, 'trades', t.id))
+        .then(function () { toast('已刪除交易'); })
+        .catch(function (e) { toast(dbError(e)); });
+    });
+    right.append(del);
+    li.append(main, right);
+    tl.append(li);
+  });
+}
+
+// ================= Story #10、#11：財務健康 =================
+
+function itemValueText(item) {
+  if (item.value === null) return '沒有收入資料';
+  if (item.value === Infinity) return item.key === 'emergency' ? '沒有支出' : '—';
+  if (item.key === 'emergency') return (Math.round(item.value * 10) / 10) + ' 個月';
+  if (item.key === 'invest' && item.value === 0) return '沒有投資';
+  return (Math.round(item.value * 10) / 10) + '%';
+}
+
+function renderHealth() {
+  const hs = healthScore(accounts, txs, investValue(), localToday());
+  const empty = txs.length === 0;
+  $('hs-empty').hidden = !empty;
+  $('hs-body').hidden = empty;
+  if (!empty) {
+    $('hs-total').textContent = hs.total;
+    $('hs-note').textContent = hs.months >= 3
+      ? '用最近 3 個完整月份計算：收入 ' + money(hs.income) + '、支出 ' + money(hs.expense) + '（平均每月 ' + money(hs.avgExpense) + '）'
+      : '資料只有 ' + hs.months + ' 個月，分數僅供參考';
+    const ul = $('hs-items');
+    ul.replaceChildren();
+    hs.items.forEach(function (i) {
+      const li = el('li');
+      li.append(el('span', 'title', i.label), el('span', 'muted', itemValueText(i)), el('span', 'pts s' + i.score, i.score + ' 分'));
+      ul.append(li);
+    });
+    $('hs-tip').textContent = hs.tip;
+  }
+  const lf = latteFactors(txs, localToday());
+  const ll = $('latte-list');
+  ll.replaceChildren();
+  if (lf.length === 0) ll.append(el('li', 'muted', '近 30 天沒有發現重複的小額消費'));
+  lf.forEach(function (g) {
+    const li = el('li');
+    li.append(el('div', 'title', g.item + '：30 天 ' + g.count + ' 次、' + money(g.total) + ' 元'),
+      el('div', 'meta', '一年約 ' + money(g.yearly) + ' 元；若每月 ' + money(g.total) + ' 元投資，年化 5%，10 年後約 ' + money(g.fv10) + ' 元'));
+    ll.append(li);
+  });
+}
+
+// ================= Story #12：定期定額模擬 =================
+
+const SIM_RATES = [3, 6, 8];
+
+$('sim-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  const box = $('sim-error');
+  clearError(box, $('sim-form'));
+  const r = validateSimulation($('sim-monthly').value, $('sim-years').value);
+  if (r.error) { $('sim-result').hidden = true; return showError(box, r.error, null); }
+  const { monthly, years } = r.value;
+  $('sim-result').hidden = false;
+  $('sim-principal').textContent = '每月 ' + money(monthly) + ' 元、' + years + ' 年，投入本金 ' + money(monthly * years * 12) + ' 元';
+  const ul = $('sim-rows');
+  ul.replaceChildren();
+  SIM_RATES.forEach(function (rate, i) {
+    const li = el('li');
+    li.append(el('span', 'swatch c' + i), el('span', '', '年化 ' + rate + '%'), el('span', 'amount', '約 ' + money(compoundFV(monthly, rate, years)) + ' 元'));
+    ul.append(li);
+  });
+  drawChart($('sim-chart'), SIM_RATES.map(function (rate) { return compoundSeries(monthly, rate, years); }), years);
+});
+
+// 用 SVG 畫三條成長曲線（不用 innerHTML）
+function drawChart(box, series, years) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 600, H = 260, L = 8, R = 8, T = 12, B = 28;
+  const max = Math.max.apply(null, series.map(function (s) { return s[s.length - 1]; })) || 1;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  const x = function (i) { return L + (W - L - R) * i / years; };
+  const y = function (v) { return T + (H - T - B) * (1 - v / max); };
+  [0.25, 0.5, 0.75, 1].forEach(function (f) {
+    const line = document.createElementNS(NS, 'line');
+    line.setAttribute('x1', L); line.setAttribute('x2', W - R);
+    line.setAttribute('y1', y(max * f)); line.setAttribute('y2', y(max * f));
+    line.setAttribute('class', 'grid');
+    svg.append(line);
+  });
+  series.forEach(function (s, i) {
+    const pl = document.createElementNS(NS, 'polyline');
+    pl.setAttribute('points', s.map(function (v, k) { return x(k) + ',' + y(v); }).join(' '));
+    pl.setAttribute('class', 'line c' + i);
+    svg.append(pl);
+  });
+  [0, Math.round(years / 2), years].forEach(function (k) {
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', x(k)); t.setAttribute('y', H - 8);
+    t.setAttribute('text-anchor', k === 0 ? 'start' : k === years ? 'end' : 'middle');
+    t.textContent = '第 ' + k + ' 年';
+    svg.append(t);
+  });
+  box.replaceChildren(svg);
+}
+
+// ================= Story #14：想買清單＋冷靜期 =================
+
+$('wish-form').addEventListener('submit', async function (event) {
+  event.preventDefault();
+  const box = $('wish-error');
+  clearError(box, $('wish-form'));
+  const r = validateWish({ name: $('wish-name').value, price: $('wish-price').value });
+  if (r.error) return showError(box, r.error, { name: $('wish-name'), price: $('wish-price') }[r.field]);
+  try {
+    await save(addDoc(userCol('wishlist'), Object.assign({}, r.value, { addedAt: localToday(), status: 'waiting', endedAt: null })));
+    $('wish-name').value = '';
+    $('wish-price').value = '';
+    toast('已加入想買清單，冷靜 ' + COOLING_DAYS + ' 天後再決定');
+  } catch (e) {
+    showError(box, dbError(e), null);
+  }
+});
+
+function setWish(w, status) {
+  return updateDoc(doc(db, 'users', user.uid, 'wishlist', w.id), { status: status, endedAt: localToday() })
+    .catch(function (e) { toast(dbError(e)); });
+}
+
+function renderWishes() {
+  const saved = savedByCooling(wishes);
+  $('wish-saved').textContent = '靠冷靜期省下 ' + money(saved) + ' 元';
+  const list = $('wish-list');
+  list.replaceChildren();
+  $('wish-empty').hidden = !loaded.wishes || wishes.length > 0;
+  wishes.forEach(function (w) {
+    const li = el('li');
+    const main = el('div', 'main');
+    const right = el('div', 'right');
+    let meta;
+    if (w.status === 'waiting') {
+      const left = coolingLeft(w.addedAt, localToday());
+      meta = left > 0 ? '冷靜期還剩 ' + left + ' 天' : '還想買嗎？';
+      if (left > 0) {
+        const skip = el('button', 'link-btn', '放棄');
+        skip.type = 'button';
+        skip.addEventListener('click', function () { setWish(w, 'skipped').then(function () { toast('省下 ' + money(w.price) + ' 元'); }); });
+        right.append(skip);
+      } else {
+        const buy = el('button', 'link-btn', '買了');
+        buy.type = 'button';
+        buy.addEventListener('click', function () {
+          // 打開記帳表單並帶入，確認後才新增；記完帳才標成「買了」
+          pendingWishId = w.id;
+          location.hash = '#tx';
+          document.querySelector('input[name="tx-type"][value="expense"]').checked = true;
+          refreshTxSelects();
+          $('tx-amount').value = String(w.price);
+          $('tx-item').value = w.name;
+          $('tx-date').value = localToday();
+          $('tx-category').value = '購物';
+          toast('已帶入，確認帳戶與分類後按「新增」');
+        });
+        const no = el('button', 'link-btn', '不買了');
+        no.type = 'button';
+        no.addEventListener('click', function () { setWish(w, 'skipped').then(function () { toast('省下 ' + money(w.price) + ' 元'); }); });
+        right.append(buy, no);
+      }
+    } else {
+      meta = (w.status === 'bought' ? '買了' : '沒有買') + '（' + w.endedAt + '）';
+    }
+    main.append(el('div', 'title', w.name), el('div', 'meta', '加入於 ' + w.addedAt + '・' + meta));
+    right.prepend(el('span', 'amount', money(w.price)));
+    if (w.status !== 'waiting') {
+      const del = el('button', 'link-btn danger', '刪除');
+      del.type = 'button';
+      del.addEventListener('click', function () {
+        if (!confirm('要從清單刪除「' + w.name + '」嗎？')) return;
+        deleteDoc(doc(db, 'users', user.uid, 'wishlist', w.id)).catch(function (e) { toast(dbError(e)); });
+      });
+      right.append(del);
+    }
+    li.classList.toggle('done', w.status !== 'waiting');
+    li.append(main, right);
+    list.append(li);
+  });
+}
