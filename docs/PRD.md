@@ -309,7 +309,7 @@
 ## 6. 限制（不用改）
 - 純前端（HTML、CSS、JavaScript），部署在 GitHub Pages（公開 repo：Jameslinn886/my-finance）
 - Firebase：Authentication（Google、Email／密碼）、Cloud Firestore（asia-east1）、AI Logic（Gemini Developer API），都從官方 CDN 載入，不用 npm
-- 金額一律用整數元儲存與計算；百分比顯示到小數 2 位
+- 金額一律用整數元儲存與計算；月報、預算的百分比四捨五入到整數，投資報酬率顯示到小數 2 位
 - 公開 repo 只放程式碼、規格書、前端公開設定和假資料；不放真實帳戶資料、個資、金鑰
 - AI 的結果一律先讓使用者確認，不直接寫進資料庫；程式裡不能有 Gemini API key
 - 不用 innerHTML 插入使用者輸入；手機也要能用
