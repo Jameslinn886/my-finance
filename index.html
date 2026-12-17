@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>錢跡｜個人理財帳本</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#overview" class="brand">錢跡</a>
+      <div id="user-bar" class="user-bar" hidden>
+        <span id="user-email" class="user-email"></span>
+        <button type="button" id="logout-btn" class="ghost-btn">登出</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <p id="loading-view" class="muted center">載入中…</p>
+
+    <!-- ===== Story #1：登入 ===== -->
+    <section id="login-view" class="panel login" hidden>
+      <h1>錢跡</h1>
+      <p class="muted">把現金、銀行、信用卡和電子支付記在同一個地方，看清楚每一塊錢的去向。只有你自己看得到你的帳本。</p>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button type="button" id="google-btn" class="primary">使用 Google 帳號登入</button>
+      <div class="or"><span>或用 Email</span></div>
+      <form id="email-form" novalidate>
+        <label class="field">
+          <span>Email</span>
+          <input id="email" type="email" autocomplete="email" inputmode="email">
+        </label>
+        <label class="field">
+          <span>密碼</span>
+          <input id="password" type="password" autocomplete="current-password">
+        </label>
+        <div class="actions">
+          <button type="submit" id="email-login-btn" class="secondary">登入</button>
+          <button type="button" id="email-register-btn" class="secondary">註冊新帳號</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="app-view" hidden>
+      <nav class="tabs" aria-label="功能">
+        <a href="#overview" data-view="overview">總覽</a>
+        <a href="#tx" data-view="tx">記帳</a>
+        <a href="#report" data-view="report">月報</a>
+        <a href="#budget" data-view="budget">預算</a>
+        <a href="#accounts" data-view="accounts">帳戶</a>
+      </nav>
+
+      <!-- ===== Story #4：資產總覽 ===== -->
+      <section id="view-overview" class="view" hidden>
+        <div class="networth">
+          <p class="label">淨資產</p>
+          <p id="ov-net" class="big-number"></p>
+          <dl class="split">
+            <div><dt>總資產</dt><dd id="ov-assets"></dd></div>
+            <div><dt>總負債</dt><dd id="ov-liabilities"></dd></div>
+          </dl>
+        </div>
+        <p id="ov-empty" class="muted" hidden>還沒有帳戶。先到「<a href="#accounts">帳戶</a>」新增你的現金、銀行或信用卡。</p>
+        <div id="ov-groups"></div>
+      </section>
+
+      <!-- ===== Story #3：記帳 ===== -->
+      <section id="view-tx" class="view" hidden>
+        <form id="tx-form" class="panel" novalidate>
+          <h2>記一筆</h2>
+          <fieldset class="segmented" id="tx-type">
+            <legend class="sr-only">類型</legend>
+            <label><input type="radio" name="tx-type" value="expense" checked><span>支出</span></label>
+            <label><input type="radio" name="tx-type" value="income"><span>收入</span></label>
+            <label><input type="radio" name="tx-type" value="transfer"><span>轉帳</span></label>
+          </fieldset>
+          <div class="row">
+            <label class="field">
+              <span>金額（元）</span>
+              <input id="tx-amount" type="text" inputmode="numeric" placeholder="例：120" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>日期</span>
+              <input id="tx-date" type="date">
+            </label>
+          </div>
+          <div class="row">
+            <label class="field">
+              <span id="tx-account-label">帳戶</span>
+              <select id="tx-account"></select>
+            </label>
+            <label class="field" id="tx-to-wrap" hidden>
+              <span>轉入帳戶</span>
+              <select id="tx-to"></select>
+            </label>
+            <label class="field" id="tx-cat-wrap">
+              <span>分類</span>
+              <select id="tx-category"></select>
+            </label>
+          </div>
+          <label class="field">
+            <span>項目</span>
+            <input id="tx-item" type="text" maxlength="40" placeholder="例：午餐便當" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>備註（選填）</span>
+            <input id="tx-note" type="text" maxlength="100" autocomplete="off">
+          </label>
+          <p id="tx-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">新增</button>
+        </form>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>明細</h2>
+            <input id="tx-month" type="month" aria-label="月份">
+          </div>
+          <p id="tx-empty" class="muted" hidden>這個月還沒有記帳。</p>
+          <ul id="tx-list" class="ledger"></ul>
+        </div>
+      </section>
+
+      <!-- ===== Story #5：月報表 ===== -->
+      <section id="view-report" class="view" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>月報</h2>
+            <input id="report-month" type="month" aria-label="月份">
+          </div>
+          <p id="report-empty" class="muted" hidden>這個月還沒有記帳。</p>
+          <div id="report-body">
+            <dl class="trio">
+              <div><dt>收入</dt><dd id="rp-income" class="pos"></dd></div>
+              <div><dt>支出</dt><dd id="rp-expense"></dd></div>
+              <div><dt>結餘</dt><dd id="rp-net"></dd></div>
+            </dl>
+            <p id="rp-compare" class="compare"></p>
+            <h3>支出分類</h3>
+            <ul id="rp-cats" class="bars"></ul>
+            <p class="muted small">轉帳（例如提款、繳卡費）不算收入或支出。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Story #6：預算 ===== -->
+      <section id="view-budget" class="view" hidden>
+        <div class="panel">
+          <h2 id="budget-title">本月預算</h2>
+          <p class="muted small">每個支出分類設一個月預算，留空代表不設。用到 80% 會變黃，超過會變紅。</p>
+          <form id="budget-form" novalidate>
+            <ul id="budget-list" class="budgets"></ul>
+            <p id="budget-error" class="error" role="alert" hidden></p>
+            <button type="submit" class="primary">儲存預算</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===== Story #2：帳戶 ===== -->
+      <section id="view-accounts" class="view" hidden>
+        <form id="account-form" class="panel" novalidate>
+          <h2>新增帳戶</h2>
+          <label class="field">
+            <span>名稱</span>
+            <input id="acc-name" type="text" maxlength="20" placeholder="例：中信活存" autocomplete="off">
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>類型</span>
+              <select id="acc-type">
+                <option value="cash">現金</option>
+                <option value="bank">銀行</option>
+                <option value="ewallet">電子支付</option>
+                <option value="credit">信用卡（負債）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span id="acc-opening-label">目前餘額（元）</span>
+              <input id="acc-opening" type="text" inputmode="numeric" placeholder="例：52000" autocomplete="off">
+            </label>
+          </div>
+          <p id="account-error" class="error" role="alert" hidden></p>
+          <button type="submit" class="primary">新增</button>
+        </form>
+        <div class="panel">
+          <h2>我的帳戶</h2>
+          <p id="acc-empty" class="muted" hidden>還沒有帳戶。</p>
+          <ul id="acc-list" class="ledger"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
