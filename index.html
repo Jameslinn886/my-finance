@@ -147,6 +147,31 @@
           <button type="submit" class="primary">新增</button>
         </form>
 
+        <!-- Story #23：匯入 CSV，先預覽，勾好才存 -->
+        <div class="panel write">
+          <div class="panel-head">
+            <h2>匯入 CSV</h2>
+            <button type="button" id="import-sample" class="link-btn">下載範例檔</button>
+          </div>
+          <div class="field">
+            <label for="import-file">選擇檔案</label>
+            <input id="import-file" type="file" accept=".csv,text/csv">
+          </div>
+          <p id="import-error" class="error" role="alert" hidden></p>
+          <div id="import-preview" hidden>
+            <label class="field" id="import-acc-wrap">
+              <span>沒寫帳戶的紀錄記到</span>
+              <select id="import-acc"></select>
+            </label>
+            <p id="import-summary" class="compare" role="status"></p>
+            <ul id="import-list" class="ledger import-list"></ul>
+            <div class="actions">
+              <button type="button" id="import-cancel" class="secondary">取消</button>
+              <button type="button" id="import-save" class="primary"></button>
+            </div>
+          </div>
+        </div>
+
         <!-- Story #20：搜尋、篩選、匯出 -->
         <div class="panel">
           <div class="panel-head">

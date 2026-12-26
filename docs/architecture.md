@@ -8,11 +8,12 @@
 | `style.css` | 外觀（手機優先，最寬 640px） |
 | `app.js` | 登入、即時同步、帳本切換、匯率、呼叫 Gemini、畫面與表單 |
 | `calc.js` | 純計算與輸入檢查，不碰畫面和 Firebase |
+| `csv.js` | 匯入 CSV 的解析與檢查，不碰畫面和 Firebase |
 | `ai.js` | 給 Gemini 的提示詞，以及檢查 AI 回傳內容；純函式 |
 | `charts.js` | 圖表（SVG）：資產組成條、直條圖、折線圖 |
 | `firebase-config.js` | Firebase 網頁設定（公開的前端設定） |
 | `firestore.rules` | 安全規則 |
-| `tests/` | 自動測試：`calc.test.mjs`、`ai.test.mjs`、`rules.test.mjs` |
+| `tests/` | 自動測試：`calc.test.mjs`、`ai.test.mjs`、`csv.test.mjs`、`rules.test.mjs` |
 | `firebase.json` | 規則測試用的模擬器設定 |
 | `.github/workflows/test.yml` | 推送時自動跑測試 |
 

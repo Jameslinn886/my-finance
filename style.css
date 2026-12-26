@@ -301,6 +301,14 @@ input:disabled, select:disabled { background: #f0f2ef; color: var(--muted); }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 20px; min-height: 20px; height: 20px; accent-color: var(--jade); }
 
+/* ---------- Story #23：匯入 CSV ---------- */
+.import-list { max-height: 500px; margin: 8px 0 12px; overflow-y: auto; }
+.import-list .check { flex: 1; align-items: flex-start; }
+.import-list .check input { flex-shrink: 0; margin: 2px 0 0; }
+.import-list .title, .import-list .meta { display: block; }
+.import-list .meta.neg { color: var(--neg); }
+.tag.plain { background: #eceff1; color: var(--muted); }
+
 /* ---------- 圖表 ---------- */
 .chart { margin: 4px 0 8px; }
 .plot { position: relative; }

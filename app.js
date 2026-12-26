@@ -28,6 +28,7 @@ import {
   isRateLimited, RATE_LIMIT_TEXT
 } from './ai.js';
 import { columnChart, lineChart, segmentBar } from './charts.js';
+import { IMPORT_MAX_BYTES, decodeCsv, readImport, sampleRows } from './csv.js';
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -571,7 +572,7 @@ function render() {
   if (!user || !ledger) return;
   const v = currentView();
   if (v === 'overview') renderOverview();
-  if (v === 'tx') { refreshTxSelects(); renderTxList(); }
+  if (v === 'tx') { refreshTxSelects(); renderTxList(); renderImport(); }
   if (v === 'report') renderReport();
   if (v === 'budget') renderBudgets();
   if (v === 'invest') renderInvest();
@@ -590,6 +591,7 @@ function resetForms() {
   $('ai-tx-msg').textContent = TX_AI_HINT;
   $('review-msg').textContent = REVIEW_HINT;
   $('quote-msg').hidden = true;
+  closeImport();
 }
 
 function fillSelect(select, options) {
@@ -732,17 +734,21 @@ function txFilter() {
   };
 }
 
+function downloadCsv(rows, fileName) {
+  // 開頭的 BOM 讓 Excel 認得是 UTF-8，中文才不會變亂碼
+  const blob = new Blob(['\ufeff' + toCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const a = el('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+
 $('tx-export').addEventListener('click', function () {
   const f = txFilter();
   const rows = filterTxs(txs, f);
   if (rows.length === 0) return toast('沒有可以匯出的紀錄');
-  // 開頭的 BOM 讓 Excel 認得是 UTF-8，中文才不會變亂碼
-  const blob = new Blob(['\ufeff' + toCsv(txCsvRows(rows, accountName))], { type: 'text/csv;charset=utf-8' });
-  const a = el('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '錢跡_' + (f.month || '全部') + '.csv';
-  a.click();
-  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  downloadCsv(txCsvRows(rows, accountName), '錢跡_' + (f.month || '全部') + '.csv');
   toast('已匯出 ' + rows.length + ' 筆');
 });
 
@@ -786,6 +792,141 @@ function renderTxList() {
     list.append(li);
   });
 }
+
+// ================= Story #23：匯入 CSV =================
+
+let importText = null;         // 檔案內容；null＝沒有正在預覽的檔案
+let importPicks = new Map();   // 使用者自己勾選或取消的列：列號 → 要不要匯入
+let importSaving = false;      // 儲存中不重畫，避免剛存的紀錄馬上被標成重複
+
+function closeImport() {
+  importText = null;
+  importPicks = new Map();
+  $('import-file').value = '';
+  $('import-preview').hidden = true;
+  $('import-list').replaceChildren();
+  clearError($('import-error'));
+}
+
+function importRows() {
+  return readImport(importText, accounts, txs, $('import-acc').value);
+}
+
+// 可以匯入的預設勾選，重複的預設不勾，有問題的不能勾
+function isPicked(r) {
+  if (r.status === 'error') return false;
+  return importPicks.has(r.line) ? importPicks.get(r.line) : r.status === 'ok';
+}
+
+$('import-sample').addEventListener('click', function () {
+  downloadCsv(sampleRows(accounts.length > 0 ? accounts[0].name : '現金', localToday()), '錢跡_匯入範例.csv');
+});
+
+$('import-file').addEventListener('change', async function () {
+  const box = $('import-error');
+  const file = $('import-file').files[0];
+  if (!file) return closeImport();
+  clearError(box);
+  importText = null;
+  importPicks = new Map();
+  $('import-preview').hidden = true;
+  if (accounts.length === 0) return showError(box, '請先到「帳戶」新增至少一個帳戶', null);
+  if (/\.xlsx?$/i.test(file.name)) return showError(box, '這是 Excel 檔，請先在 Excel 另存成 CSV', null);
+  if (file.size > IMPORT_MAX_BYTES) return showError(box, '檔案太大，最多 1 MB', null);
+  try {
+    importText = decodeCsv(await file.arrayBuffer());
+  } catch (e) {
+    return showError(box, '讀不到這個檔案，請重新選擇', null);
+  }
+  renderImport();
+});
+
+$('import-acc').addEventListener('change', renderImport);
+$('import-cancel').addEventListener('click', closeImport);
+
+function renderImport() {
+  if (importText === null || importSaving) return;
+  fillSelect($('import-acc'), accounts.map(function (a) { return { value: a.id, label: a.name }; }));
+  const r = importRows();
+  if (r.error) {
+    closeImport();
+    return showError($('import-error'), r.error, null);
+  }
+  const count = function (status) { return r.rows.filter(function (x) { return x.status === status; }).length; };
+  const parts = ['共 ' + r.rows.length + ' 筆', '可匯入 ' + count('ok')];
+  if (count('dup') > 0) parts.push('重複 ' + count('dup'));
+  if (count('error') > 0) parts.push('有問題 ' + count('error'));
+  $('import-summary').textContent = parts.join('・');
+  $('import-acc-wrap').hidden = !r.needAccount;
+
+  const list = $('import-list');
+  list.replaceChildren();
+  r.rows.forEach(function (row) {
+    const t = row.value;
+    const li = el('li');
+    const label = el('label', 'check main');
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.checked = isPicked(row);
+    cb.disabled = row.status === 'error';
+    cb.addEventListener('change', function () {
+      importPicks.set(row.line, cb.checked);
+      updateImportButton(r.rows);
+    });
+    const text = el('span');
+    const meta = ['第 ' + row.line + ' 列'];
+    if (t) {
+      meta.push(shortDate(t.date), t.type === 'transfer' ? accountName(t.accountId) + ' → ' + accountName(t.toAccountId) : t.category + '・' + accountName(t.accountId));
+    }
+    text.append(el('span', 'title', row.title), el('span', 'meta', meta.join('・')));
+    if (row.message) text.append(el('span', row.status === 'error' ? 'meta neg' : 'meta', row.message));
+    label.append(cb, text);
+    const right = el('div', 'right');
+    if (row.status === 'dup') right.append(el('span', 'tag plain', '重複'));
+    if (row.status === 'error') right.append(el('span', 'tag', '有問題'));
+    if (t) {
+      const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : '';
+      right.append(el('span', 'amount' + (t.type === 'income' ? ' pos' : t.type === 'expense' ? ' neg' : ''), sign + money(t.amount)));
+    }
+    li.append(label, right);
+    list.append(li);
+  });
+  updateImportButton(r.rows);
+  $('import-preview').hidden = false;
+}
+
+function updateImportButton(rows) {
+  const n = rows.filter(isPicked).length;
+  $('import-save').textContent = '匯入 ' + n + ' 筆';
+  $('import-save').disabled = n === 0;
+}
+
+$('import-save').addEventListener('click', async function () {
+  const box = $('import-error');
+  clearError(box);
+  const chosen = importRows().rows.filter(isPicked).map(function (r) { return r.value; });
+  if (chosen.length === 0) return;
+  importSaving = true;
+  $('import-save').disabled = $('import-cancel').disabled = $('import-file').disabled = true;
+  // 一次寫入：全部成功或全部失敗，不會只進一半。建立時間錯開，讓同一天的順序和檔案一樣
+  const batch = writeBatch(db);
+  const base = Date.now();
+  chosen.forEach(function (t, i) {
+    batch.set(doc(ledgerCol('transactions')), Object.assign({}, t, { createdAt: new Date(base - i).toISOString() }));
+  });
+  let failed = null;
+  try { await save(batch.commit()); } catch (e) { failed = e; }
+  importSaving = false;
+  $('import-cancel').disabled = $('import-file').disabled = false;
+  if (failed) {
+    renderImport();   // 逾時但其實有存進去的，會變成「重複」，不會再匯入一次
+    return showError(box, dbError(failed), null);
+  }
+  closeImport();
+  $('tx-month').value = monthOf(chosen.map(function (t) { return t.date; }).sort().pop());
+  renderTxList();
+  toast('已匯入 ' + chosen.length + ' 筆');
+});
 
 // ================= AI 共用（Firebase AI Logic，程式裡沒有 Gemini API key） =================
 

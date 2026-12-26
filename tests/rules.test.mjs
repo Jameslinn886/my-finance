@@ -163,6 +163,25 @@ test('欄位檢查：正確的資料寫得進去', async function () {
   assert.equal(await set(owner, L + 'prices/MU', { priceCents: 80000, asOf: '2026-12-24', method: 'ai', updatedAt: 'x' }), OK);
 });
 
+test('#23 匯入：整批 300 筆一次寫入，有一筆不合格就全部不寫', async function () {
+  const commit = function (auth, prefix, rows) {
+    return call('POST', ':commit', auth, { writes: rows.map(function (r, i) {
+      return {
+        update: Object.assign({ name: 'projects/' + PROJECT + '/databases/(default)/documents/' + L + 'transactions/' + prefix + i }, fields(r)),
+        currentDocument: { exists: false }
+      };
+    }) });
+  };
+  const rows = Array.from({ length: 300 }, function (_, i) { return Object.assign({}, TX, { amount: i + 1 }); });
+  assert.equal(await commit(owner, 'own', rows), OK);
+  assert.equal(await commit(editor, 'edit', rows), OK, '可寫的人也可以匯入');
+  assert.equal(await commit(viewer, 'view', rows.slice(0, 2)), DENIED);
+  assert.equal(await commit(stranger, 'none', rows.slice(0, 2)), DENIED);
+  assert.equal(await commit(owner, 'bad', rows.slice(0, 5).concat([Object.assign({}, TX, { amount: 0 })])), DENIED);
+  assert.equal(await read(owner, L + 'transactions/own299'), OK);
+  assert.equal(await read(owner, L + 'transactions/bad0'), 404, '前面合格的也沒有寫進去');
+});
+
 test('想買清單：結案後不能改回來', async function () {
   assert.equal(await create(owner, L + 'wishlist', 'w1', { name: '耳機', price: 7490, addedAt: '2026-12-01', status: 'waiting', endedAt: null }), OK);
   assert.equal(await patch(owner, L + 'wishlist/w1', { price: 1 }), DENIED);

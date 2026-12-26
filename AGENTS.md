@@ -10,7 +10,7 @@
 - 帳本存在 `users/{uid}/` 底下，只有本人和 `shares/` 裡指定的人（可讀或可寫）能存取；權限一律由 firestore.rules 檢查，不能只靠隱藏按鈕
 - 資料結構寫在 docs/architecture.md；改資料欄位時，firestore.rules 和 docs/architecture.md 要一起改
 - 台幣用整數元；股價、外幣金額乘 100 存整數，匯率存 4 位小數字串；餘額、報表、損益都從紀錄算出來，不另外存
-- 計算放 calc.js、AI 提示詞與檢查放 ai.js，都是純函式；改了要跑 `npm test`，改 firestore.rules 要跑 `npm run test:rules`
+- 計算放 calc.js、CSV 匯入放 csv.js、AI 提示詞與檢查放 ai.js，都是純函式；改了要跑 `npm test`，改 firestore.rules 要跑 `npm run test:rules`
 - AI 的結果一律先填進表單讓使用者確認，不直接寫進 Firestore
 - 不用 innerHTML 插入使用者輸入或 AI 回傳內容，一律用 textContent 或 createElement
 - 介面用繁體中文，手機也要能用

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/calc.test.mjs tests/ai.test.mjs",
+    "test": "node --test tests/calc.test.mjs tests/ai.test.mjs tests/csv.test.mjs",
     "test:rules": "JAVA_TOOL_OPTIONS=-Duser.language=en npx --yes firebase-tools@15 emulators:exec --only firestore --project demo-my-finance \"node --test tests/rules.test.mjs\""
   }
 }
