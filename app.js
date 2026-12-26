@@ -706,7 +706,7 @@ $('tx-form').addEventListener('submit', async function (event) {
   }
   await submit($('tx-form'), box, async function () {
     await save(addDoc(ledgerCol('transactions'), Object.assign({}, t, { createdAt: now() })));
-    ['tx-amount', 'tx-item', 'tx-note'].forEach(function (id) { $(id).value = ''; });
+    ['tx-amount', 'tx-item', 'tx-note', 'ai-text'].forEach(function (id) { $(id).value = ''; });
     $('tx-form').querySelector('input[name="tx-mood"][value="normal"]').checked = true;
     txSource = 'manual';
     pendingWishId = null;
@@ -842,8 +842,7 @@ $('ai-text-form').addEventListener('submit', async function (event) {
     const text = await askGemini(sentencePrompt(sentence, names, localToday()), jsonMode(SENTENCE_SCHEMA));
     const r = parseSentence(text, accounts, localToday());
     if (r.error) { msg.textContent = r.error; return; }
-    fillTxForm(r.value, 'ai-text');
-    $('ai-text').value = '';
+    fillTxForm(r.value, 'ai-text');   // 原句留著方便對照，存檔後才清掉
     msg.textContent = '已填進下面的表單' + ($('tx-account').value === '' ? '，帳戶對不到，請自己選' : '') + '，確認後按「新增」。';
   } catch (e) {
     console.error('一句話記帳失敗：', e);
@@ -880,7 +879,7 @@ $('ai-photo').addEventListener('change', async function () {
     const r = parseReceipt(text, localToday());
     if (r.error) { msg.textContent = r.error; return; }
     fillTxForm(r.value, 'ai-receipt');
-    msg.textContent = '已填進下面的表單' + (r.warning ? '。' + r.warning : '') + ($('tx-account').value === '' ? '，請選帳戶' : '') + '，確認後按「新增」。';
+    msg.textContent = '已讀取「' + file.name + '」並填進下面的表單' + (r.warning ? '。' + r.warning : '') + ($('tx-account').value === '' ? '，請選帳戶' : '') + '，確認後按「新增」。';
   } catch (e) {
     console.error('發票辨識失敗：', e);
     msg.textContent = isRateLimited(e) ? RATE_LIMIT_TEXT : '暫時無法辨識，請手動輸入';
