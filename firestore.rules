@@ -1,15 +1,46 @@
 rules_version = '2';
 
-// 錢跡：所有資料都在 users/{uid} 底下，只有登入的本人能讀寫；其他路徑一律拒絕
+// 錢跡：帳本資料都在 users/{uid} 底下。本人可讀寫；被分享的人依 shares 裡的權限可讀或可寫；其他路徑一律拒絕
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------- 身分 ----------
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    // 用 Email 判斷身分時，Email 一定要驗證過，否則任何人都能用別人的 Email 註冊
+    function hasVerifiedEmail() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Story #19：分享文件的編號是「帳本主人的 uid__對方的 email」
+    function shareOf(uid) {
+      return /databases/$(database)/documents/shares/$(uid + '__' + myEmail());
+    }
+
+    function canRead(uid) {
+      return isOwner(uid) || (hasVerifiedEmail() && exists(shareOf(uid)));
+    }
+
+    function canWrite(uid) {
+      return isOwner(uid)
+        || (hasVerifiedEmail() && exists(shareOf(uid)) && get(shareOf(uid)).data.role == 'editor');
+    }
+
+    // ---------- 欄位檢查 ----------
     function isDate(s) {
       return s is string && s.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}');
+    }
+
+    function isRate(s) {
+      return s is string && s.matches('[0-9]{1,4}[.][0-9]{4}');
     }
 
     function validAccount(d) {
@@ -21,7 +52,7 @@ service cloud.firestore {
     }
 
     function validTransaction(d) {
-      return d.keys().hasOnly(['type', 'amount', 'date', 'accountId', 'toAccountId', 'category', 'item', 'note', 'mood', 'createdAt'])
+      return d.keys().hasOnly(['type', 'amount', 'date', 'accountId', 'toAccountId', 'category', 'item', 'note', 'mood', 'source', 'createdAt'])
         && d.type in ['income', 'expense', 'transfer']
         && d.amount is int && d.amount > 0
         && isDate(d.date)
@@ -29,6 +60,7 @@ service cloud.firestore {
         && d.item is string && d.item.size() <= 40
         && d.note is string && d.note.size() <= 100
         && d.createdAt is string
+        && d.get('source', 'manual') in ['manual', 'ai-text', 'ai-receipt']
         && (!('mood' in d) || (d.type == 'expense' && d.mood in ['happy', 'normal', 'stress', 'impulse']))
         && (d.type == 'transfer'
               ? d.toAccountId is string && d.toAccountId != d.accountId && d.category == ''
@@ -38,9 +70,12 @@ service cloud.firestore {
                       : d.category in ['薪水', '家教', '獎學金', '投資', '其他']));
     }
 
+    // Story #7：台股代號是 4–6 位數字（可再加 1 個字母），美股代號是 1–5 個字母
     function validTrade(d) {
-      return d.keys().hasOnly(['code', 'name', 'side', 'date', 'shares', 'priceCents', 'createdAt'])
-        && d.code is string && d.code.matches('[0-9A-Z]{1,10}')
+      return d.keys().hasOnly(['code', 'name', 'currency', 'side', 'date', 'shares', 'priceCents', 'createdAt'])
+        && d.code is string
+        && (d.currency == 'TWD' && d.code.matches('[0-9]{4,6}[A-Z]?')
+            || d.currency == 'USD' && d.code.matches('[A-Z]{1,5}'))
         && d.name is string && d.name.size() > 0 && d.name.size() <= 20
         && d.side in ['buy', 'sell']
         && isDate(d.date)
@@ -49,40 +84,106 @@ service cloud.firestore {
         && d.createdAt is string;
     }
 
+    // Story #17：外幣買賣；金額以 0.01 為單位存整數，匯率可以是 null
+    function validFx(d) {
+      return d.keys().hasOnly(['currency', 'side', 'amountCents', 'rate', 'date', 'createdAt'])
+        && d.currency in ['USD', 'JPY', 'EUR', 'CNY', 'HKD', 'GBP', 'AUD']
+        && d.side in ['buy', 'sell']
+        && d.amountCents is int && d.amountCents > 0
+        && (d.rate == null || isRate(d.rate))
+        && isDate(d.date)
+        && d.createdAt is string;
+    }
+
+    // Story #18：分期負債；年利率以 0.01% 為單位
+    function validInstallment(d) {
+      return d.keys().hasOnly(['name', 'principal', 'months', 'rateBp', 'fee', 'firstDate', 'createdAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && d.principal is int && d.principal > 0
+        && d.months is int && d.months >= 1 && d.months <= 360
+        && d.rateBp is int && d.rateBp >= 0 && d.rateBp <= 3000
+        && d.fee is int && d.fee >= 0 && d.fee < d.principal
+        && isDate(d.firstDate)
+        && d.createdAt is string;
+    }
+
+    // Story #16：3 點觀察＋3 點建議
+    function threeLines(v) {
+      return v is list && v.size() == 3
+        && v[0] is string && v[0].size() <= 120
+        && v[1] is string && v[1].size() <= 120
+        && v[2] is string && v[2].size() <= 120;
+    }
+
+    // ---------- 分享（Story #19）：只有帳本主人能新增、改權限、取消；對方只看得到給自己的那一份 ----------
+    match /shares/{id} {
+      allow read: if request.auth != null
+        && (resource.data.ownerUid == request.auth.uid
+            || (hasVerifiedEmail() && resource.data.email == myEmail()));
+      allow create: if hasVerifiedEmail() && isOwner(request.resource.data.ownerUid)
+        && request.resource.data.keys().hasOnly(['ownerUid', 'ownerEmail', 'email', 'role', 'createdAt'])
+        && request.resource.data.email is string && request.resource.data.email == request.resource.data.email.lower()
+        && request.resource.data.email.size() <= 100
+        && id == request.auth.uid + '__' + request.resource.data.email
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.role in ['viewer', 'editor']
+        && request.resource.data.createdAt is string;
+      allow update: if isOwner(resource.data.ownerUid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+        && request.resource.data.role in ['viewer', 'editor'];
+      allow delete: if isOwner(resource.data.ownerUid);
+    }
+
+    // ---------- 帳本 ----------
     match /users/{uid} {
       // 帳戶與記帳：只能新增、刪除；記錯就刪掉重記
       match /accounts/{id} {
-        allow read, delete: if isOwner(uid);
-        allow create: if isOwner(uid) && validAccount(request.resource.data);
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid) && validAccount(request.resource.data);
       }
       match /transactions/{id} {
-        allow read, delete: if isOwner(uid);
-        allow create: if isOwner(uid) && validTransaction(request.resource.data);
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid) && validTransaction(request.resource.data);
       }
       // Story #7：投資交易只能新增、刪除；現價（文件編號是代號）可以更新
       match /trades/{id} {
-        allow read, delete: if isOwner(uid);
-        allow create: if isOwner(uid) && validTrade(request.resource.data);
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid) && validTrade(request.resource.data);
       }
       match /prices/{code} {
-        allow read, delete: if isOwner(uid);
-        allow create, update: if isOwner(uid) && code.matches('[0-9A-Z]{1,10}')
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create, update: if canWrite(uid) && code.matches('[0-9A-Z]{1,10}')
           && request.resource.data.keys().hasOnly(['priceCents', 'asOf', 'method', 'updatedAt'])
           && request.resource.data.priceCents is int && request.resource.data.priceCents > 0
           && isDate(request.resource.data.asOf)
           && request.resource.data.method in ['manual', 'ai']
           && request.resource.data.updatedAt is string;
       }
+      match /fx/{id} {
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid) && validFx(request.resource.data);
+      }
+      match /installments/{id} {
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid) && validInstallment(request.resource.data);
+      }
       // Story #14：想買清單；更新只能把「等待中」改成買了或不買了
       match /wishlist/{id} {
-        allow read, delete: if isOwner(uid);
-        allow create: if isOwner(uid)
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create: if canWrite(uid)
           && request.resource.data.keys().hasOnly(['name', 'price', 'addedAt', 'status', 'endedAt'])
           && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 30
           && request.resource.data.price is int && request.resource.data.price > 0
           && isDate(request.resource.data.addedAt)
           && request.resource.data.status == 'waiting' && request.resource.data.endedAt == null;
-        allow update: if isOwner(uid)
+        allow update: if canWrite(uid)
           && resource.data.status == 'waiting'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endedAt'])
           && request.resource.data.status in ['bought', 'skipped']
@@ -90,19 +191,32 @@ service cloud.firestore {
       }
       // Story #13：設定（時薪）
       match /settings/profile {
-        allow read, delete: if isOwner(uid);
-        allow create, update: if isOwner(uid)
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create, update: if canWrite(uid)
           && request.resource.data.keys().hasOnly(['hourlyWage'])
           && (request.resource.data.hourlyWage == null
               || (request.resource.data.hourlyWage is int && request.resource.data.hourlyWage > 0));
       }
       // 預算：文件編號就是分類，可以改金額
       match /budgets/{category} {
-        allow read, delete: if isOwner(uid);
-        allow create, update: if isOwner(uid)
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create, update: if canWrite(uid)
           && category in ['飲食', '交通', '購物', '娛樂', '居住', '學習', '醫療', '其他']
           && request.resource.data.keys().hasOnly(['amount'])
           && request.resource.data.amount is int && request.resource.data.amount > 0;
+      }
+      // Story #16：月底回顧；文件編號是月份，可以重新產生
+      match /reviews/{month} {
+        allow read: if canRead(uid);
+        allow delete: if canWrite(uid);
+        allow create, update: if canWrite(uid)
+          && month.matches('[0-9]{4}-[0-9]{2}')
+          && request.resource.data.keys().hasOnly(['observations', 'suggestions', 'createdAt'])
+          && threeLines(request.resource.data.observations)
+          && threeLines(request.resource.data.suggestions)
+          && request.resource.data.createdAt is string;
       }
     }
   }
