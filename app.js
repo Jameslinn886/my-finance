@@ -258,6 +258,7 @@ $('logout-btn').addEventListener('click', function () {
 });
 
 onAuthStateChanged(auth, function (u) {
+  if (user && !u) { location.replace(location.pathname); return; }   // 登出就重新載入，頁面上不留前一個人的資料
   user = u;
   stopLedger();
   stopShares();
@@ -1243,8 +1244,10 @@ function renderInvest() {
 
 function renderQuotes(pf) {
   const options = pf.rows.map(function (r) { return { value: r.code, label: r.code + ' ' + r.name }; });
+  const hadOne = $('quote-code').options.length <= 1;
   if (options.length > 1) options.unshift({ value: '', label: '全部持股' });
   fillSelect($('quote-code'), options);
+  if (hadOne && options.length > 1) $('quote-code').value = '';   // 從一檔變成多檔時，預設讀全部
   $('quote-panel').hidden = pf.rows.length === 0;
   syncQuoteUrl(false);
   $('quote-save').hidden = quotes.length === 0;
