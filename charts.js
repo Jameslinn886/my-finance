@@ -65,7 +65,7 @@ function withTip(wrap, tip, target, x, lines) {
   };
   target.addEventListener('pointerenter', show);
   target.addEventListener('pointerdown', show);
-  target.addEventListener('pointerleave', function () { tip.hidden = true; });
+  target.addEventListener('pointerleave', function (e) { if (e.pointerType !== 'touch') tip.hidden = true; });
 }
 
 function barPath(x, y, w, h) {
@@ -185,3 +185,10 @@ export function segmentBar(box, parts) {
   });
   box.replaceChildren(bar, list);
 }
+
+// 手機沒有「移開」：點圖表以外的地方才收起數字
+document.addEventListener('pointerdown', function (e) {
+  document.querySelectorAll('.tip').forEach(function (t) {
+    if (t.parentNode && !t.parentNode.contains(e.target)) t.hidden = true;
+  });
+});

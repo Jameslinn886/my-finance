@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 錢跡：帳本資料都在 users/{uid} 底下。本人可讀寫；被分享的人依 shares 裡的權限可讀或可寫；其他路徑一律拒絕
+// 記一筆：帳本資料都在 users/{uid} 底下。本人可讀寫；被分享的人依 shares 裡的權限可讀或可寫；其他路徑一律拒絕
 service cloud.firestore {
   match /databases/{database}/documents {
 

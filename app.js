@@ -660,7 +660,7 @@ function renderAccounts() {
     right.append(el('span', 'amount' + (isLiability(a) ? ' neg' : ''), money(bal.get(a.id))));
     right.append(button('link-btn danger write', '刪除', function () {
       const n = txCountByAccount(txs, a.id);
-      if (n > 0) return showError($('account-error'), '這個帳戶還有 ' + n + ' 筆記帳，請先刪除或改到其他帳戶', null);
+      if (n > 0) return showError($('account-error'), '這個帳戶還有 ' + n + ' 筆記帳，請先刪除那些記帳', null);
       removeAfterConfirm('要刪除帳戶「' + a.name + '」嗎？', 'accounts', a.id, '已刪除帳戶');
     }));
     li.append(main, right);
