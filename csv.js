@@ -94,7 +94,7 @@ function sameKey(t) {
 // status：ok 可匯入、dup 帳本裡已經有、error 有問題（不能匯入）
 export function readImport(text, accounts, txs, defaultAccountId) {
   const table = parseCsv(text);
-  if (!table) return { error: '檔案讀不懂：有引號沒有成對' };
+  if (!table) return { error: '檔案讀不懂（裡面有引號沒有成對），請用 Excel 打開，再另存成 CSV' };
   if (table.length < 2) return { error: '檔案裡沒有紀錄' };
   const head = table[0].cells.map(function (c) { return c.trim().toLowerCase().replace(/\s*[（(].*$/, ''); });
   const at = {};
@@ -124,7 +124,7 @@ export function readImport(text, accounts, txs, defaultAccountId) {
     const type = findKey(TX_TYPES, get('type'));
     if (!type) return fail('類型要寫收入、支出或轉帳');
     const date = readDate(get('date'));
-    if (!date) return fail(get('date') === '' ? '沒有日期' : '看不懂日期「' + get('date') + '」');
+    if (!date) return fail(get('date') === '' ? '沒有日期' : '看不懂日期「' + get('date') + '」，請寫成 2026/12/27');
     const findAccount = function (name) {
       const a = accounts.find(function (x) { return x.name.trim().toLowerCase() === name.toLowerCase(); });
       return a ? a.id : null;

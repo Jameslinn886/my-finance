@@ -228,7 +228,7 @@ export function parseWage(text) {
   const s = String(text).replace(/[,，\s]/g, '');
   if (s === '') return { value: null };
   const n = parseAmount(s, false);
-  if (n === null) return { error: '時薪要是大於 0 的整數，或留空代表不使用' };
+  if (n === null) return { error: '時薪請填大於 0 的整數，不用就留空' };
   return { value: n };
 }
 
@@ -373,7 +373,7 @@ export function validateTrade(input, trades) {
     const owned = h ? h.shares : 0;
     if (shares > owned) return { field: 'shares', error: '賣出股數不能超過持有的 ' + owned + ' 股' };
     if (!sharesNeverNegative(trades.concat([Object.assign({ createdAt: '9' }, value)]), code)) {
-      return { field: 'shares', error: '這個日期賣出，會讓之後的賣出超過持股' };
+      return { field: 'shares', error: '這天賣出的話，後面那筆賣出會不夠股數' };
     }
   }
   return { value: value };
@@ -384,7 +384,7 @@ function pct2(part, whole) {
 }
 
 // prices：{ 代號: { priceCents, asOf } }；rates：{ USD: "32.5000" }。
-// 損益先用原幣算，再用目前匯率換成台幣（不含匯差）。沒有現價的用成本計、損益 0；沒有匯率的不計入台幣合計
+// 市值和成本各自用目前匯率換成台幣，再相減得到損益（不含匯差）。沒有現價的用成本計、損益 0；沒有匯率的不計入台幣合計
 export function portfolio(holdings, prices, rates) {
   const rows = holdings.map(function (h) {
     const p = prices[h.code];
@@ -525,7 +525,7 @@ export function validateInstallment(input) {
   if (principal === null) return { field: 'principal', error: '請輸入大於 0 的整數金額' };
   const months = parseAmount(input.months, false);
   if (months === null || months > 360) return { field: 'months', error: '期數要是 1 到 360 的整數' };
-  if (months > principal) return { field: 'months', error: '期數不能多於總金額' };
+  if (months > principal) return { field: 'months', error: '期數太多了，每期不到 1 元' };
   const rateText = String(input.rate).trim() === '' ? '0' : String(input.rate).trim();
   if (!/^\d{1,2}(\.\d{1,2})?$/.test(rateText) || Number(rateText) > 30) return { field: 'rate', error: '年利率要在 0 到 30 之間，最多 2 位小數' };
   const fee = String(input.fee).trim() === '' ? 0 : parseAmount(input.fee, true);

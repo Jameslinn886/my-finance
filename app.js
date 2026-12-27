@@ -129,7 +129,7 @@ function toast(message) {
 function dbError(e) {
   const code = (e && e.code) || '';
   if (code === 'permission-denied') return '沒有權限做這件事，請重新登入再試一次';
-  if (code === 'unavailable') return '連不上資料庫，請檢查網路後再試';
+  if (code === 'unavailable') return '暫時連不上，請檢查網路後再試';
   if (code === 'timeout') return '連線很慢，這筆可能稍後才會出現，請先看列表，不要重複新增';
   console.error(e);
   return '發生錯誤，請再試一次';
@@ -477,6 +477,9 @@ $('share-form').addEventListener('submit', async function (event) {
 });
 
 function renderShare() {
+  const others = ledger && ledger.role !== 'owner';   // 正在看別人的帳本時，這一頁管的還是自己的
+  $('share-owner').hidden = !others;
+  $('share-owner').textContent = others ? '上面開著的是 ' + ledger.email + ' 的帳本，這一頁設定的是你自己的帳本。' : '';
   $('verify-panel').hidden = user.emailVerified;
   $('share-empty').hidden = myShares.length > 0;
   $('share-list').replaceChildren.apply($('share-list'), myShares.map(function (s) {
@@ -505,7 +508,8 @@ function renderShare() {
     const li = el('li');
     const main = el('div', 'main');
     main.append(el('div', 'title', s.ownerEmail + ' 的帳本'), el('div', 'meta', ROLES[s.role]));
-    li.append(main, button('link-btn', '打開', function () { ledgerChosen = true; location.hash = '#overview'; switchLedger(s.ownerUid); }));
+    if (ledger && ledger.uid === s.ownerUid) li.append(main, el('span', 'muted', '正在看'));
+    else li.append(main, button('link-btn', '打開', function () { ledgerChosen = true; location.hash = '#overview'; switchLedger(s.ownerUid); }));
     return li;
   }));
 }
@@ -664,7 +668,7 @@ function renderAccounts() {
     right.append(el('span', 'amount' + (isLiability(a) ? ' neg' : ''), money(bal.get(a.id))));
     right.append(button('link-btn danger write', '刪除', function () {
       const n = txCountByAccount(txs, a.id);
-      if (n > 0) return showError($('account-error'), '這個帳戶還有 ' + n + ' 筆記帳，請先刪除那些記帳', null);
+      if (n > 0) return showError($('account-error'), '這個帳戶還有 ' + n + ' 筆紀錄，要先刪掉才能刪帳戶', null);
       removeAfterConfirm('要刪除帳戶「' + a.name + '」嗎？', 'accounts', a.id, '已刪除帳戶');
     }));
     li.append(main, right);
@@ -1075,6 +1079,7 @@ function renderOverview() {
   $('ov-net').classList.toggle('negative', s.net < 0);
   $('ov-assets').textContent = money(s.assets);
   $('ov-liabilities').textContent = money(s.liabilities);
+  $('ov-missing').hidden = !pf.missingRate && !fx.missingRate;
   const empty = accounts.length + trades.length + fxList.length === 0;
   $('ov-empty').hidden = !loaded.accounts || !empty;
   $('ov-mix').hidden = s.assets <= 0;
@@ -1097,12 +1102,12 @@ function renderOverview() {
   Object.keys(MARKETS).forEach(function (cur) {
     const rows = pf.rows.filter(function (r) { return r.currency === cur; });
     if (rows.length === 0) return;
-    box.append.apply(box, groupPanel(MARKETS[cur].label, money(cur === 'TWD' ? pf.tw : pf.us), rows.map(function (r) {
+    box.append.apply(box, groupPanel(MARKETS[cur].label, cur === 'TWD' ? money(pf.tw) : twd(pf.missingRate ? null : pf.us), rows.map(function (r) {
       return { name: r.code + ' ' + r.name, meta: r.shares.toLocaleString('en-US') + ' 股' + (cur === 'TWD' ? '' : '・' + centsText(r.valueCents) + ' ' + MARKETS[cur].unit), amount: twd(r.value) };
     })));
   });
   if (fx.rows.length > 0) {
-    box.append.apply(box, groupPanel('外幣', money(fx.value), fx.rows.map(function (r) {
+    box.append.apply(box, groupPanel('外幣', twd(fx.missingRate ? null : fx.value), fx.rows.map(function (r) {
       return { name: CURRENCIES[r.currency], meta: centsText(r.cents) + ' ' + r.currency, amount: twd(r.value) };
     })));
   }
@@ -1566,7 +1571,7 @@ function renderRecords() {
       const ok = x.kind === 'trade'
         ? sharesNeverNegative(trades.filter(function (y) { return y.id !== t.id; }), t.code)
         : fxNeverNegative(fxList.filter(function (y) { return y.id !== t.id; }), t.currency);
-      if (!ok) return toast('刪掉這筆會讓之後的賣出超過持有，請先刪除那筆賣出');
+      if (!ok) return toast('刪掉這筆的話，後面會變成賣得比買的多，請先刪掉後面那筆賣出');
       removeAfterConfirm('要刪除「' + title + '」這筆紀錄嗎？', x.kind === 'trade' ? 'trades' : 'fx', t.id);
     }));
     li.append(main, right);
@@ -1600,6 +1605,9 @@ $('ins-form').addEventListener('submit', function (event) {
     return tr;
   }));
 });
+
+// 改了條件還沒按「試算」，先收起舊的結果，免得把舊的條件加進負債
+$('ins-form').addEventListener('input', function () { $('ins-result').hidden = true; });
 
 $('ins-save-form').addEventListener('submit', async function (event) {
   event.preventDefault();
@@ -1691,9 +1699,10 @@ function renderHealth() {
   $('hs-body').hidden = empty;
   if (!empty) {
     $('hs-total').textContent = hs.total;
-    $('hs-note').textContent = hs.months >= 3
+    const noRate = stockNow().missingRate || fxNow().missingRate;
+    $('hs-note').textContent = (noRate ? '匯率暫缺，美股和外幣沒有算進來。' : '') + (hs.months >= 3
       ? '用最近 3 個完整月份計算：收入 ' + money(hs.income) + '、支出 ' + money(hs.expense) + '（平均每月 ' + money(hs.avgExpense) + '）'
-      : '資料只有 ' + hs.months + ' 個月，分數僅供參考';
+      : '資料只有 ' + hs.months + ' 個月，分數僅供參考');
     $('hs-items').replaceChildren.apply($('hs-items'), hs.items.map(function (i) {
       const li = el('li');
       const name = el('span', 'title', i.label);

@@ -35,7 +35,10 @@
     <section id="login-view" class="login" hidden>
       <div class="login-cover">
         <h1 aria-label="記一筆">記<i></i>筆</h1>
-        <p>把現金、存款、信用卡、股票和外幣記在同一個地方，看清楚每一塊錢的去向。</p>
+        <div>
+          <p class="slogan">心裡有數</p>
+          <p>把現金、存款、信用卡、股票和外幣記在同一個地方，看清楚每一塊錢的去向。</p>
+        </div>
       </div>
       <div class="login-box">
         <p id="login-error" class="error" role="alert" hidden></p>
@@ -64,7 +67,7 @@
       <!-- ===== Story #4：資產總覽 ===== -->
       <section id="view-overview" class="view" hidden>
         <div class="networth">
-          <p class="label">淨資產</p>
+          <p class="label">淨資產<span id="ov-missing" hidden>（匯率暫缺，美股和外幣沒有算進來）</span></p>
           <p id="ov-net" class="big-number"></p>
           <dl class="split">
             <div><dt>總資產</dt><dd id="ov-assets"></dd></div>
@@ -159,6 +162,8 @@
             <h2>匯入 CSV</h2>
             <button type="button" id="import-sample" class="link-btn">下載範例檔</button>
           </div>
+          <details id="import-box">
+          <summary>選擇檔案匯入</summary>
           <div class="field">
             <label for="import-file">選擇檔案</label>
             <input id="import-file" type="file" accept=".csv,text/csv">
@@ -176,6 +181,7 @@
               <button type="button" id="import-save" class="primary"></button>
             </div>
           </div>
+          </details>
         </div>
 
         </div>
@@ -386,6 +392,7 @@
           </details>
           <form id="ins-save-form" class="write" novalidate>
             <h3>加入分期負債</h3>
+            <p class="muted small">到繳款日只會減少負債，繳的錢要自己記一筆支出。</p>
             <div class="row">
               <label class="field"><span>名稱</span><input id="ins-name" type="text" maxlength="30" placeholder="例：筆電分期" autocomplete="off"></label>
               <label class="field"><span>第一期繳款日</span><input id="ins-first" type="date"></label>
@@ -469,7 +476,7 @@
               <span>類型</span>
               <select id="acc-type">
                 <option value="cash">現金</option>
-                <option value="bank">銀行</option>
+                <option value="bank" selected>銀行</option>
                 <option value="ewallet">電子支付</option>
                 <option value="credit">信用卡（負債）</option>
               </select>
@@ -493,7 +500,8 @@
           <h2>時薪</h2>
           <label class="field">
             <span>時薪（元，選填）</span>
-            <input id="wage" type="text" inputmode="numeric" placeholder="例：200；留空就不顯示「等於工作幾小時」" autocomplete="off">
+            <input id="wage" type="text" inputmode="numeric" placeholder="例：200" autocomplete="off">
+            <small class="muted">填了之後，每筆支出會顯示等於工作幾小時。</small>
           </label>
           <p id="wage-error" class="error" role="alert" hidden></p>
           <button type="submit" class="secondary">儲存</button>
@@ -509,6 +517,7 @@
           <button type="button" id="verify-check" class="text-btn">我已經點了信裡的連結</button>
           <p id="verify-msg" class="muted small" role="status"></p>
         </div>
+        <p id="share-owner" class="callout" hidden></p>
         <form id="share-form" class="panel" novalidate>
           <h2>分享我的帳本</h2>
           <div class="row">

@@ -136,7 +136,7 @@ test('#7 投資：賣出不改平均成本，不能賣超過持有', function ()
   assert.deepEqual([h.shares, h.avgCents], [600, 18000]);
   // 已經在 5/1 賣光，就不能再補一筆 4/1 的賣出
   const sold = trades.concat([{ code: '0050', currency: 'TWD', side: 'sell', date: '2026-05-01', shares: 1000, priceCents: 1, createdAt: 'y' }]);
-  assert.equal(c.validateTrade(sell, sold).error, '這個日期賣出，會讓之後的賣出超過持股');
+  assert.equal(c.validateTrade(sell, sold).error, '這天賣出的話，後面那筆賣出會不夠股數');
   assert.equal(c.sharesNeverNegative(sold.slice(1), '0050'), false);
 });
 

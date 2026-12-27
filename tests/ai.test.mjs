@@ -97,6 +97,7 @@ test('#16 數字要和月報一致，不一致就不採用', function () {
   assert.equal(ai.groupDigits('本月支出 23630 元，2026 年 12 月，結餘41970元'), '本月支出 23,630 元，2026 年 12 月，結餘41,970元');
   assert.equal(ai.groupDigits('已經是 23,630 元，占 64%，2027年再看'), '已經是 23,630 元，占 64%，2027年再看');
   assert.equal(ai.groupDigits('0050 有 825 股、市值 73631 元'), '0050 有 825 股、市值 73,631 元');
+  assert.equal(ai.groupDigits('2026-12 支出 23630 元，2026/12/27 前結餘 -5000 元'), '2026-12 支出 23,630 元，2026/12/27 前結餘 -5,000 元');
   assert.equal(ai.parseReview(J({ observations: ['a'], suggestions: ['b', 'c', 'd'] }), STATS), null);
   assert.equal(ai.parseReview('抱歉', STATS), null);
 });
