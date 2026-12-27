@@ -23,7 +23,9 @@ jobs:
       - name: 列出結果
         if: always()
         run: |
-          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "### 計算、AI 格式與 CSV：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log >> "$GITHUB_STEP_SUMMARY"
+          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "計算、AI 格式與 CSV：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log > line.txt
+          echo "### $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=測試結果::$(cat line.txt)"
 
   rules:
     name: 安全規則
@@ -42,4 +44,6 @@ jobs:
       - name: 列出結果
         if: always()
         run: |
-          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "### 資料庫安全規則：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log >> "$GITHUB_STEP_SUMMARY"
+          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "資料庫安全規則：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log > line.txt
+          echo "### $(cat line.txt)" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=測試結果::$(cat line.txt)"
