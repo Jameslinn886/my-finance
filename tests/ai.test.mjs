@@ -94,6 +94,9 @@ test('#16 數字要和月報一致，不一致就不採用', function () {
   assert.deepEqual(ai.unknownNumbers(['省下 3,333 元'], STATS), ['3333']);
   assert.deepEqual(ai.unknownNumbers(['比 11 月多', '2027 年 1 月先設預算', '2025年'], STATS), []);
   assert.deepEqual(ai.unknownNumbers(['13 月', '2030 年', '多花 11 元'], STATS), ['13 月', '2030 年', '11']);
+  assert.equal(ai.groupDigits('本月支出 23630 元，2026 年 12 月，結餘41970元'), '本月支出 23,630 元，2026 年 12 月，結餘41,970元');
+  assert.equal(ai.groupDigits('已經是 23,630 元，占 64%，2027年再看'), '已經是 23,630 元，占 64%，2027年再看');
+  assert.equal(ai.groupDigits('0050 有 825 股、市值 73631 元'), '0050 有 825 股、市值 73,631 元');
   assert.equal(ai.parseReview(J({ observations: ['a'], suggestions: ['b', 'c', 'd'] }), STATS), null);
   assert.equal(ai.parseReview('抱歉', STATS), null);
 });

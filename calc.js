@@ -310,8 +310,9 @@ export function priceToCents(text) {
   return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
 }
 
+// 整數就不顯示小數，有小數就固定 2 位（91,222.80）
 export function centsText(cents) {
-  const abs = (Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const abs = (Math.abs(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
   return cents < 0 ? '−' + abs : abs;
 }
 

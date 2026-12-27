@@ -295,6 +295,11 @@ export function parseReview(text, stats) {
   return { observations: observations, suggestions: suggestions };
 }
 
+// 「23630 元」改成「23,630 元」；年份（2026 年）、0050 這種代號和已經有逗號的不動
+export function groupDigits(line) {
+  return line.replace(/(^|[^\d.,])([1-9]\d{3,})(?!\d|\s*年)/g, function (all, before, n) { return before + Number(n).toLocaleString('en-US'); });
+}
+
 // Gemini 免費版每分鐘、每天有次數上限
 export function isRateLimited(e) {
   return /\b429\b|quota|rate.?limit/i.test(String((e && e.message) || ''));

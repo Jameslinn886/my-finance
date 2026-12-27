@@ -68,16 +68,13 @@ function withTip(wrap, tip, target, x, lines) {
   target.addEventListener('pointerleave', function () { tip.hidden = true; });
 }
 
-// 上緣圓角、底部平的直條
 function barPath(x, y, w, h) {
-  const r = Math.min(4, w / 2, h);
-  return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
-    'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  return 'M' + x + ',' + (y + h) + 'V' + y + 'H' + (x + w) + 'V' + (y + h) + 'Z';
 }
 
-function frame(box, height, max, label) {
+function frame(box, height, max, label, right) {
   const W = Math.max(280, box.clientWidth || 600);
-  const m = { l: 46, r: 8, t: 18, b: 24 };
+  const m = { l: 46, r: right || 8, t: 18, b: 24 };
   const wrap = div('plot');
   const svg = node('svg', { viewBox: '0 0 ' + W + ' ' + height, width: W, height: height, role: 'img', 'aria-label': label });
   const ts = ticks(max);
@@ -134,15 +131,16 @@ export function columnChart(box, o) {
   box.append(f.wrap);
 }
 
-// 折線圖：o = { labels（x 軸文字）, tipLabels, series: [{ name, cls, values }], label }
+// 折線圖：o = { labels（x 軸文字）, tipLabels, series: [{ name, cls, values }], label }；名稱直接寫在線的尾端
 export function lineChart(box, o) {
   const max = Math.max.apply(null, o.series.flatMap(function (s) { return s.values; }).concat([0]));
-  const f = frame(box, 240, max, o.label);
+  const f = frame(box, 240, max, o.label, 40);
   const n = o.labels.length;
   const x = function (i) { return f.m.l + 4 + (f.W - f.m.l - f.m.r - 8) * (n === 1 ? 0 : i / (n - 1)); };
   o.series.forEach(function (s) {
     f.svg.append(node('polyline', { points: s.values.map(function (v, i) { return x(i) + ',' + f.y(v); }).join(' '), class: 'line ' + s.cls }));
-    f.svg.append(node('circle', { cx: x(n - 1), cy: f.y(s.values[n - 1]), r: 5, class: 'dot ' + s.cls }));
+    f.svg.append(node('circle', { cx: x(n - 1), cy: f.y(s.values[n - 1]), r: 4, class: 'dot ' + s.cls }));
+    f.svg.append(node('text', { x: x(n - 1) + 9, y: f.y(s.values[n - 1]) + 4, class: 'strong' }, s.name));
   });
   const cross = node('line', { y1: f.m.t, y2: f.y(0), class: 'cross' });
   cross.style.display = 'none';
@@ -162,7 +160,7 @@ export function lineChart(box, o) {
       return { cls: s.cls, text: s.name + ' ' + full(s.values[i]) + ' 元' };
     })));
   }
-  box.replaceChildren(legend(o.series), f.wrap);
+  box.replaceChildren(f.wrap);
 }
 
 // 一個整體分成幾份：parts = [{ label, value, cls }]，0 的不畫

@@ -1,4 +1,4 @@
-// 錢跡：個人理財帳本。Story 編號見 docs/PRD.md。
+// 記一筆：個人理財帳本。Story 編號見 docs/PRD.md。
 // 使用者輸入與 AI 回傳一律用 textContent 顯示，不用 innerHTML；台幣金額一律用整數元。
 // 計算在 calc.js、AI 提示詞與結果檢查在 ai.js、圖表在 charts.js，這裡只管登入、同步與畫面。
 
@@ -25,7 +25,7 @@ import {
 import {
   AI_MODEL, sentencePrompt, SENTENCE_SCHEMA, parseSentence, checkPhoto, receiptPrompt, RECEIPT_SCHEMA, parseReceipt,
   defaultQuoteUrl, isHttpsUrl, quotePrompt, parseQuote, reviewStats, reviewPrompt, REVIEW_SCHEMA, parseReview,
-  isRateLimited, RATE_LIMIT_TEXT
+  groupDigits, isRateLimited, RATE_LIMIT_TEXT
 } from './ai.js';
 import { columnChart, lineChart, segmentBar } from './charts.js';
 import { IMPORT_MAX_BYTES, decodeCsv, readImport, sampleRows } from './csv.js';
@@ -538,10 +538,17 @@ async function loadRates() {
   }
 }
 
-function rateNote(currencies) {
-  if (!rates) return '匯率暫缺，外幣和美股先不換算。';
-  return '匯率：' + currencies.filter(function (c) { return rates[c]; })
-    .map(function (c) { return '1 ' + CURRENCIES[c] + '＝' + rates[c] + ' 元'; }).join('、') + '（' + ratesDate + ' 取得）';
+// 每一組「1 美元＝33 元」放在自己的 span，換行時不會被拆開
+function showRates(box, currencies) {
+  if (currencies.length === 0) return box.replaceChildren();
+  if (!rates) return box.replaceChildren('匯率暫缺，外幣和美股先不換算。');
+  const parts = ['匯率：'];
+  currencies.filter(function (c) { return rates[c]; }).forEach(function (c, i) {
+    if (i > 0) parts.push('、');
+    parts.push(el('span', 'nowrap', '1 ' + CURRENCIES[c] + '＝' + rates[c] + ' 元'));
+  });
+  parts.push(el('span', 'nowrap', '（' + ratesDate + ' 取得）'));
+  box.replaceChildren.apply(box, parts);
 }
 
 // ================= 畫面切換 =================
@@ -754,7 +761,7 @@ $('tx-export').addEventListener('click', function () {
   const f = txFilter();
   const rows = filterTxs(txs, f);
   if (rows.length === 0) return toast('沒有可以匯出的紀錄');
-  downloadCsv(txCsvRows(rows, accountName), '錢跡_' + (f.month || '全部') + '.csv');
+  downloadCsv(txCsvRows(rows, accountName), '記一筆_' + (f.month || '全部') + '.csv');
   toast('已匯出 ' + rows.length + ' 筆');
 });
 
@@ -825,7 +832,7 @@ function isPicked(r) {
 }
 
 $('import-sample').addEventListener('click', function () {
-  downloadCsv(sampleRows(accounts.length > 0 ? accounts[0].name : '現金', localToday()), '錢跡_匯入範例.csv');
+  downloadCsv(sampleRows(accounts.length > 0 ? accounts[0].name : '現金', localToday()), '記一筆_匯入範例.csv');
 });
 
 $('import-file').addEventListener('change', async function () {
@@ -1038,7 +1045,8 @@ $('ai-photo').addEventListener('change', async function () {
 
 // ================= Story #4：資產總覽 =================
 
-function groupPanel(title, rows) {
+// 只有一筆時不寫小計，免得同一個數字出現兩次
+function groupPanel(label, sum, rows) {
   const panel = el('div', 'panel');
   const ul = el('ul', 'ledger');
   rows.forEach(function (r) {
@@ -1050,7 +1058,7 @@ function groupPanel(title, rows) {
     ul.append(li);
   });
   panel.append(ul);
-  return [el('p', 'group-title', title), panel];
+  return [el('p', 'group-title', label + (rows.length > 1 ? '　' + sum : '')), panel];
 }
 
 function twd(n) { return n === null ? '匯率暫缺' : money(n); }
@@ -1059,7 +1067,7 @@ function renderOverview() {
   const pf = stockNow();
   const fx = fxNow();
   const s = assetSummary(accounts, txs, pf, fx, installmentsLeft());
-  $('ov-net').textContent = money(s.net) + ' 元';
+  $('ov-net').replaceChildren(money(s.net), el('small', '', '元'));
   $('ov-net').classList.toggle('negative', s.net < 0);
   $('ov-assets').textContent = money(s.assets);
   $('ov-liabilities').textContent = money(s.liabilities);
@@ -1069,7 +1077,7 @@ function renderOverview() {
   if (s.assets > 0) segmentBar($('ov-mix-bar'), s.parts.map(function (p, i) { return { label: p.label, value: p.value, cls: 'c' + (i + 1) }; }));
   const used = new Set(fx.rows.map(function (r) { return r.currency; }));
   if (pf.rows.some(function (r) { return r.currency === 'USD'; })) used.add('USD');
-  $('ov-rate').textContent = used.size > 0 ? rateNote(CURRENCY_ORDER.filter(function (c) { return used.has(c); })) : '';
+  showRates($('ov-rate'), CURRENCY_ORDER.filter(function (c) { return used.has(c); }));
 
   const box = $('ov-groups');
   box.replaceChildren();
@@ -1078,24 +1086,24 @@ function renderOverview() {
     if (group.length === 0) return;
     const debt = ACCOUNT_TYPES[type].liability;
     const sum = group.reduce(function (n, a) { return n + s.balances.get(a.id); }, 0);
-    box.append.apply(box, groupPanel(ACCOUNT_TYPES[type].label + (debt ? '（負債）' : '') + '　' + money(sum), group.map(function (a) {
+    box.append.apply(box, groupPanel(ACCOUNT_TYPES[type].label + (debt ? '（負債）' : ''), money(sum), group.map(function (a) {
       return { name: a.name, amount: money(s.balances.get(a.id)), neg: debt };
     })));
   });
   Object.keys(MARKETS).forEach(function (cur) {
     const rows = pf.rows.filter(function (r) { return r.currency === cur; });
     if (rows.length === 0) return;
-    box.append.apply(box, groupPanel(MARKETS[cur].label + '　' + money(cur === 'TWD' ? pf.tw : pf.us), rows.map(function (r) {
+    box.append.apply(box, groupPanel(MARKETS[cur].label, money(cur === 'TWD' ? pf.tw : pf.us), rows.map(function (r) {
       return { name: r.code + ' ' + r.name, meta: r.shares.toLocaleString('en-US') + ' 股' + (cur === 'TWD' ? '' : '・' + centsText(r.valueCents) + ' ' + MARKETS[cur].unit), amount: twd(r.value) };
     })));
   });
   if (fx.rows.length > 0) {
-    box.append.apply(box, groupPanel('外幣　' + money(fx.value), fx.rows.map(function (r) {
+    box.append.apply(box, groupPanel('外幣', money(fx.value), fx.rows.map(function (r) {
       return { name: CURRENCIES[r.currency], meta: centsText(r.cents) + ' ' + r.currency, amount: twd(r.value) };
     })));
   }
   if (installments.length > 0) {
-    box.append.apply(box, groupPanel('分期（負債）　' + money(s.installments), installments.map(function (p) {
+    box.append.apply(box, groupPanel('分期（負債）', money(s.installments), installments.map(function (p) {
       const st = installmentStatus(p, localToday());
       return { name: p.name, meta: '已繳 ' + st.paid + '／' + st.months + ' 期', amount: money(st.remaining), neg: true };
     })));
@@ -1181,7 +1189,7 @@ function renderReview(month) {
   if (r) {
     [['觀察', r.observations], ['下個月的建議', r.suggestions]].forEach(function (part) {
       const ol = el('ol', 'review');
-      part[1].forEach(function (line) { ol.append(el('li', '', line)); });
+      part[1].forEach(function (line) { ol.append(el('li', '', groupDigits(line))); });
       body.append(el('h3', '', part[0]), ol);
     });
     body.append(el('p', 'muted small', '產生時間 ' + new Date(r.createdAt).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' })));
@@ -1295,8 +1303,9 @@ $('wage-form').addEventListener('submit', async function (event) {
 
 // ================= Story #7：股票 =================
 
+// 台灣的習慣：賺錢紅色、賠錢綠色
 function gainClass(n) {
-  return n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+  return n > 0 ? 'up' : n < 0 ? 'down' : '';
 }
 
 function pctText(p) {
@@ -1363,7 +1372,7 @@ function renderInvest() {
     const gain = el('div', 'gain ' + gainClass(r.gainCents), '未實現損益 ' + (usd ? signedCents(r.gainCents) + ' 美元' : signedMoney(r.gain) + ' 元') + pctText(r.gainPct));
     li.append(head, meta, gain);
     if (usd) li.append(el('div', 'meta', r.value === null ? '匯率暫缺，無法換成台幣' : '換成台幣：市值 ' + money(r.value) + ' 元、損益 ' + signedMoney(r.gain) + ' 元'));
-    const form = el('form', 'price-form write');
+    const form = el('form', 'price-form');
     form.noValidate = true;
     const input = el('input');
     input.type = 'text';
@@ -1373,6 +1382,8 @@ function renderInvest() {
     const btn = el('button', 'link-btn', '更新現價');
     btn.type = 'submit';
     form.append(input, btn);
+    const edit = el('details', 'price-edit write');
+    edit.append(el('summary', '', '調整現價'), form);
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       const cents = priceToCents(input.value);
@@ -1382,7 +1393,7 @@ function renderInvest() {
         .then(function () { toast(r.code + ' 現價更新為 ' + centsText(cents)); })
         .catch(function (e) { toast(dbError(e)); });
     });
-    li.append(form);
+    li.append(edit);
     list.append(li);
   });
 }
@@ -1507,7 +1518,7 @@ function renderFx() {
   $('fx-empty').hidden = !loaded.fx || fx.rows.length > 0;
   $('fx-total').hidden = fx.rows.length === 0;
   $('fx-total').textContent = '外幣合計約 ' + money(fx.value) + ' 元' + (fx.missingRate ? '（有幣別的匯率暫缺，沒有計入）' : '');
-  $('fx-rate-note').textContent = rateNote(CURRENCY_ORDER.slice(0, 3));
+  showRates($('fx-rate-note'), CURRENCY_ORDER.slice(0, 3));
   $('fx-list').replaceChildren.apply($('fx-list'), fx.rows.map(function (r) {
     const li = el('li', 'holding');
     const head = el('div', 'holding-head');

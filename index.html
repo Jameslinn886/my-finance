@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>錢跡｜個人記帳練習（課程作業）</title>
+  <title>記一筆｜個人記帳練習（課程作業）</title>
   <meta name="description" content="銘傳大學 FinTech 課程的學生作業：個人記帳與資產管理練習網站。不是銀行，不連線任何金融機構。">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -11,7 +11,7 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="#overview" class="brand">錢跡</a>
+      <a href="#overview" class="brand" aria-label="記一筆">記<i></i>筆</a>
       <div id="user-bar" class="user-bar" hidden>
         <span id="user-email" class="user-email"></span>
         <button type="button" id="logout-btn" class="ghost-btn">登出</button>
@@ -32,15 +32,19 @@
     <p id="loading-view" class="muted center">載入中…</p>
 
     <!-- ===== Story #1：登入 ===== -->
-    <section id="login-view" class="panel login" hidden>
-      <h1>錢跡</h1>
-      <p>把現金、存款、信用卡、股票和外幣記在同一個地方，看清楚每一塊錢的去向。</p>
-      <p class="notice">這是銘傳大學 FinTech 課程的學生作業，不是銀行，也不會連線到任何金融機構。網站不會問你的銀行帳號、卡號或網路銀行密碼。</p>
-      <p id="login-error" class="error" role="alert" hidden></p>
-      <button type="button" id="google-btn" class="primary">使用 Google 帳號登入</button>
-      <button type="button" id="email-toggle" class="text-btn">改用 Email 登入</button>
-      <div id="email-box"></div>
-      <p class="muted small">你的帳本只有你自己，和你指定分享的人看得到。程式碼公開在 <a href="https://github.com/Jameslinn886/my-finance" rel="noopener">GitHub</a>。</p>
+    <section id="login-view" class="login" hidden>
+      <div class="login-cover">
+        <h1 aria-label="記一筆">記<i></i>筆</h1>
+        <p>把現金、存款、信用卡、股票和外幣記在同一個地方，看清楚每一塊錢的去向。</p>
+      </div>
+      <div class="login-box">
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button type="button" id="google-btn" class="primary">使用 Google 帳號登入</button>
+        <button type="button" id="email-toggle" class="text-btn">改用 Email 登入</button>
+        <div id="email-box"></div>
+        <p class="notice">這是銘傳大學 FinTech 課程的學生作業，不是銀行，也不會連線到任何金融機構。網站不會問你的銀行帳號、卡號或網路銀行密碼。</p>
+        <p class="muted small">你的帳本只有你自己，和你指定分享的人看得到。程式碼公開在 <a href="https://github.com/Jameslinn886/my-finance" rel="noopener">GitHub</a>。</p>
+      </div>
     </section>
 
     <div id="app-view" hidden>
@@ -78,6 +82,8 @@
 
       <!-- ===== Story #3：記帳 ===== -->
       <section id="view-tx" class="view" hidden>
+        <div class="cols">
+        <div class="col-form write">
         <!-- Story #8、#9：AI 只負責填表單，按「新增」才會存 -->
         <div class="panel write">
           <h2>快速記帳</h2>
@@ -172,6 +178,8 @@
           </div>
         </div>
 
+        </div>
+
         <!-- Story #20：搜尋、篩選、匯出 -->
         <div class="panel">
           <div class="panel-head">
@@ -188,6 +196,7 @@
           <p id="tx-summary" class="muted small"></p>
           <p id="tx-empty" class="muted" hidden></p>
           <ul id="tx-list" class="ledger"></ul>
+        </div>
         </div>
       </section>
 
@@ -245,9 +254,11 @@
 
       <!-- ===== Story #7：股票；Story #17：外幣 ===== -->
       <section id="view-invest" class="view" hidden>
+        <div class="cols main-first">
+        <div class="col-main">
         <div class="panel">
           <h2>股票</h2>
-          <p id="inv-empty" class="muted" hidden>還沒有持股。在下面記一筆買進。</p>
+          <p id="inv-empty" class="muted" hidden>還沒有持股，先記一筆買進。</p>
           <dl class="trio" id="inv-summary">
             <div><dt>市值（台幣）</dt><dd id="inv-value"></dd></div>
             <div><dt>成本（台幣）</dt><dd id="inv-cost"></dd></div>
@@ -255,17 +266,25 @@
           </dl>
           <p id="inv-missing" class="error" hidden>匯率暫缺，美股沒有計入台幣合計。</p>
           <ul id="inv-list" class="holdings"></ul>
-          <p class="muted small">不計手續費、交易稅與股利。美股先用美元算損益，再用目前匯率換成台幣，不含匯差。</p>
+          <p class="muted small">不計手續費、交易稅與股利。美股的市值和成本都用目前匯率換成台幣，相減就是損益，不含匯差。</p>
         </div>
 
         <div class="panel">
           <h2>外幣</h2>
-          <p id="fx-empty" class="muted" hidden>還沒有外幣。在下面記一筆買入。</p>
+          <p id="fx-empty" class="muted" hidden>還沒有外幣，先記一筆買入。</p>
           <ul id="fx-list" class="holdings"></ul>
           <p id="fx-total" class="callout" hidden></p>
           <p id="fx-rate-note" class="muted small"></p>
         </div>
 
+        <div class="panel">
+          <h2>買賣紀錄</h2>
+          <p id="trade-empty" class="muted" hidden>還沒有紀錄。</p>
+          <ul id="trade-list" class="ledger"></ul>
+        </div>
+        </div>
+
+        <div class="col-form write">
         <!-- Story #21：AI 讀股價 -->
         <div class="panel write" id="quote-panel">
           <h2>AI 讀股價</h2>
@@ -335,11 +354,7 @@
           <p id="fx-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">新增</button>
         </form>
-
-        <div class="panel">
-          <h2>買賣紀錄</h2>
-          <p id="trade-empty" class="muted" hidden>還沒有紀錄。</p>
-          <ul id="trade-list" class="ledger"></ul>
+        </div>
         </div>
       </section>
 
@@ -358,7 +373,7 @@
           <p id="ins-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">試算</button>
         </form>
-        <div class="panel" id="ins-result" hidden>
+        <div class="panel cont" id="ins-result" hidden>
           <dl class="trio">
             <div><dt>每期</dt><dd id="ins-monthly"></dd></div>
             <div><dt>總共要付</dt><dd id="ins-total"></dd></div>
@@ -396,7 +411,7 @@
           <button type="submit" class="primary">試算</button>
           <p class="muted small">每月月底投入、按月複利，比較年化報酬 3%、6%、8%。只是試算，不代表未來報酬。</p>
         </form>
-        <div class="panel" id="sim-result" hidden>
+        <div class="panel cont" id="sim-result" hidden>
           <p id="sim-principal" class="muted"></p>
           <ul id="sim-rows" class="sim-rows"></ul>
           <div id="sim-chart" class="chart"></div>
@@ -416,7 +431,7 @@
           </div>
         </div>
         <div class="panel">
-          <h2>拿鐵因子雷達</h2>
+          <h2>拿鐵因子</h2>
           <p class="muted small">近 30 天、同一個項目、單筆 200 元以下、出現 8 次以上的小額消費。</p>
           <ul id="latte-list" class="latte"></ul>
         </div>
@@ -434,7 +449,7 @@
           <p id="wish-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">加入</button>
         </form>
-        <div class="panel">
+        <div class="panel cont">
           <p id="wish-saved" class="callout"></p>
           <p id="wish-empty" class="muted" hidden>清單是空的。</p>
           <ul id="wish-list" class="ledger"></ul>
