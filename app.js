@@ -91,6 +91,10 @@ function localToday() {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+function slashDate(dateStr) {   // 畫面上的日期一律寫成 2026/12/27
+  return String(dateStr || '').replace(/-/g, '/');
+}
+
 function shortDate(dateStr) {
   const [y, m, d] = dateStr.split('-').map(Number);
   return m + '/' + d + '（' + WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + '）';
@@ -214,7 +218,7 @@ $('email-toggle').addEventListener('click', function () {
   };
   const email = field('Email', 'email', 'email', 'email');
   const password = field('這個網站的密碼（至少 6 個字）', 'password', 'password', 'current-password');
-  const login = el('button', 'secondary', '登入');
+  const login = el('button', 'primary', '登入');
   login.type = 'submit';
   const register = button('secondary', '註冊新帳號', function () { run(true); });
   const actions = el('div', 'actions');
@@ -547,7 +551,7 @@ function showRates(box, currencies) {
     if (i > 0) parts.push('、');
     parts.push(el('span', 'nowrap', '1 ' + CURRENCIES[c] + '＝' + rates[c] + ' 元'));
   });
-  parts.push(el('span', 'nowrap', '（' + ratesDate + ' 取得）'));
+  parts.push(el('span', 'nowrap', '（' + slashDate(ratesDate) + ' 取得）'));
   box.replaceChildren.apply(box, parts);
 }
 
@@ -1138,7 +1142,7 @@ function renderReport() {
   // Story #13
   const hrs = hoursOf(r.expense, wage);
   $('rp-hours').hidden = hrs === null;
-  if (hrs !== null) $('rp-hours').textContent = '本月支出 ' + money(r.expense) + '，等於工作 ' + hrs + ' 小時';
+  if (hrs !== null) $('rp-hours').textContent = '本月支出 ' + money(r.expense) + ' 元，等於工作 ' + hrs + ' 小時';
   // Story #15
   const ms = moodStats(txs, month);
   $('rp-mood').textContent = ms.count === 0 ? '這個月沒有衝動消費'
@@ -1154,7 +1158,7 @@ function renderReport() {
     const fill = el('span');
     fill.style.width = c.amount / top * 100 + '%';
     bar.append(fill);
-    li.append(el('span', '', c.category), bar, el('span', 'num', money(c.amount) + '（' + c.pct + '%）'));
+    li.append(el('span', '', c.category), bar, el('span', 'num', money(c.amount)), el('span', 'num muted', c.pct + '%'));
     ul.append(li);
   });
 
@@ -1162,7 +1166,7 @@ function renderReport() {
   columnChart($('rp-daily'), {
     labels: daily.map(function (_, i) { return (i + 1) + '日'; }),
     tipLabels: daily.map(function (_, i) { return shortDate(month + '-' + String(i + 1).padStart(2, '0')); }),
-    series: [{ name: '支出', cls: 'c2', values: daily }], everyLabel: 5, markMax: true,
+    series: [{ name: '支出', cls: 'c2', values: daily }], showLabel: function (i) { return i === 0 || (i + 1) % 5 === 0; }, markMax: true,
     label: monthLabel(month) + '每天支出，最高一天 ' + money(Math.max.apply(null, daily)) + ' 元'
   });
   const trend = monthTrend(txs, month, 6);
@@ -1235,6 +1239,8 @@ function renderBudgets() {
   const ul = $('budget-list');
   if (ul.contains(document.activeElement)) return;   // 正在輸入時不要重畫，避免打字打到一半被清掉
   ul.replaceChildren();
+  // 整頁用同一把尺（至少到 125%），超支的條會穿過 100% 的預算線
+  const scale = Math.max(125, Math.ceil(Math.max.apply(null, status.map(function (x) { return x.pct; }).concat([0])) / 25) * 25);
   EXPENSE_CATEGORIES.forEach(function (c, i) {
     const li = el('li');
     const row = el('div', 'budget-row');
@@ -1254,12 +1260,14 @@ function renderBudgets() {
     if (s) {
       const box = el('div', 'budget-status ' + s.level);
       const bar = el('div', 'bar');
+      const track = el('i', 'track');
       const fill = el('span');
-      fill.style.width = Math.min(100, s.pct) + '%';
-      bar.append(fill);
-      box.append(bar, el('span', '', s.level === 'over'
-        ? '超支 ' + money(s.over) + ' 元（' + s.pct + '%）'
-        : '已用 ' + money(s.spent) + ' / ' + money(s.budget) + '（' + s.pct + '%）'));
+      const limit = el('i', 'limit');
+      track.style.width = limit.style.left = 100 / scale * 100 + '%';
+      fill.style.width = s.pct / scale * 100 + '%';
+      bar.append(track, fill, limit);
+      box.append(bar, el('span', '', '已用 ' + money(s.spent) + ' / ' + money(s.budget) + ' 元（' + s.pct + '%）' +
+        (s.level === 'over' ? '，超支 ' + money(s.over) + ' 元' : '')));
       li.append(box);
     }
     ul.append(li);
@@ -1362,16 +1370,17 @@ function renderInvest() {
   pf.rows.forEach(function (r) {
     const m = MARKETS[r.currency];
     const usd = r.currency !== 'TWD';
+    const unit = usd ? ' 美元' : ' 元';
     const li = el('li', 'holding');
     const head = el('div', 'holding-head');
     const title = el('span', 'title', r.code + ' ' + r.name);
     title.append(el('span', 'market', m.label));
-    head.append(title, el('span', 'amount', usd ? centsText(r.valueCents) + ' 美元' : money(r.value) + ' 元'));
-    const meta = el('div', 'meta', r.shares.toLocaleString('en-US') + ' 股・平均成本 ' + centsText(r.avgCents) +
-      (r.hasPrice ? '・現價 ' + centsText(r.priceCents) + '（' + r.asOf + (r.method === 'ai' ? '，AI 讀取' : '') + '）' : '・還沒有現價，先用成本計算'));
-    const gain = el('div', 'gain ' + gainClass(r.gainCents), '未實現損益 ' + (usd ? signedCents(r.gainCents) + ' 美元' : signedMoney(r.gain) + ' 元') + pctText(r.gainPct));
+    head.append(title, el('span', 'amount', r.value === null ? centsText(r.valueCents) + ' 美元' : money(r.value) + ' 元'));
+    const meta = el('div', 'meta', r.shares.toLocaleString('en-US') + ' 股・平均成本 ' + centsText(r.avgCents) + unit +
+      (r.hasPrice ? '・現價 ' + centsText(r.priceCents) + unit + '（' + slashDate(r.asOf) + (r.method === 'ai' ? '，AI 讀取' : '') + '）' : '・還沒有現價，先用成本計算'));
+    const gain = el('div', 'gain ' + gainClass(r.gainCents), '未實現損益 ' + (r.value === null ? signedCents(r.gainCents) + ' 美元' : signedMoney(r.gain) + ' 元') + pctText(r.gainPct));
     li.append(head, meta, gain);
-    if (usd) li.append(el('div', 'meta', r.value === null ? '匯率暫缺，無法換成台幣' : '換成台幣：市值 ' + money(r.value) + ' 元、損益 ' + signedMoney(r.gain) + ' 元'));
+    if (usd) li.append(el('div', 'meta', r.value === null ? '匯率暫缺，無法換成台幣' : '原幣：市值 ' + centsText(r.valueCents) + ' 美元、損益 ' + signedCents(r.gainCents) + ' 美元'));
     const form = el('form', 'price-form');
     form.noValidate = true;
     const input = el('input');
@@ -1418,7 +1427,7 @@ function renderQuotes(pf) {
     link.href = q.url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    const meta = el('div', 'meta', '報價日期 ' + q.asOf + '・');
+    const meta = el('div', 'meta', '報價日期 ' + slashDate(q.asOf) + '・');
     meta.append(link);
     main.append(el('div', 'title', q.code + (r ? ' ' + r.name : '')), meta);
     if (q.quote) main.append(el('div', 'meta', '網頁原文：' + q.quote));
@@ -1625,7 +1634,8 @@ function renderInstallments() {
 
 // ================= Story #12：定期定額模擬 =================
 
-const SIM_RATES = [3, 6, 8];
+const SIM_RATES = [8, 6, 3];   // 由高到低，和圖上的線同一個順序
+const SIM_COLORS = ['c2', 'c1', 'c3'];
 let simInput = null;
 
 $('sim-form').addEventListener('submit', function (event) {
@@ -1646,13 +1656,13 @@ function drawSimulation() {
   $('sim-principal').textContent = '每月 ' + money(monthly) + ' 元、' + years + ' 年，投入本金 ' + money(monthly * years * 12) + ' 元';
   $('sim-rows').replaceChildren.apply($('sim-rows'), SIM_RATES.map(function (rate, i) {
     const li = el('li');
-    li.append(el('span', 'key line-key c' + (i + 1)), el('span', '', '年化 ' + rate + '%'), el('span', 'amount', '約 ' + money(compoundFV(monthly, rate, years)) + ' 元'));
+    li.append(el('span', 'key line-key ' + SIM_COLORS[i]), el('span', '', '年化 ' + rate + '%'), el('span', 'amount', '約 ' + money(compoundFV(monthly, rate, years)) + ' 元'));
     return li;
   }));
   const labels = Array.from({ length: years + 1 }, function (_, k) { return '第 ' + k + ' 年'; });
   lineChart($('sim-chart'), {
     labels: labels,
-    series: SIM_RATES.map(function (rate, i) { return { name: rate + '%', cls: 'c' + (i + 1), values: compoundSeries(monthly, rate, years) }; }),
+    series: SIM_RATES.map(function (rate, i) { return { name: rate + '%', cls: SIM_COLORS[i], values: compoundSeries(monthly, rate, years) }; }),
     label: '三種年化報酬率的累積金額'
   });
 }
@@ -1671,6 +1681,8 @@ function itemValueText(item) {
   return (Math.round(item.value * 10) / 10) + '%';
 }
 
+const HEALTH_GOAL = { saving: '目標 20% 以上', emergency: '目標 6 個月以上', debt: '目標 10% 以下', invest: '目標 10–70%' };
+
 function renderHealth() {
   const hs = healthNow();
   const empty = hs.months === 0;
@@ -1684,7 +1696,9 @@ function renderHealth() {
       : '資料只有 ' + hs.months + ' 個月，分數僅供參考';
     $('hs-items').replaceChildren.apply($('hs-items'), hs.items.map(function (i) {
       const li = el('li');
-      li.append(el('span', 'title', i.label), el('span', 'muted', itemValueText(i)), el('span', 'pts s' + i.score, i.score + ' 分'));
+      const name = el('span', 'title', i.label);
+      name.append(el('small', '', HEALTH_GOAL[i.key]));
+      li.append(name, el('span', 'muted', itemValueText(i)), el('span', 'pts s' + i.score, i.score + ' / 25 分'));
       return li;
     }));
     $('hs-tip').textContent = hs.tip;
@@ -1756,7 +1770,7 @@ function renderWishes() {
       meta = (w.status === 'bought' ? '買了' : '沒有買') + '（' + w.endedAt + '）';
       right.append(button('link-btn danger write', '刪除', function () { removeAfterConfirm('要從清單刪除「' + w.name + '」嗎？', 'wishlist', w.id); }));
     }
-    main.append(el('div', 'title', w.name), el('div', 'meta', '加入於 ' + w.addedAt + '・' + meta));
+    main.append(el('div', 'title', w.name), el('div', 'meta', '加入於 ' + slashDate(w.addedAt) + '・' + meta));
     li.append(main, right);
     return li;
   }));

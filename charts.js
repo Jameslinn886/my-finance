@@ -21,19 +21,20 @@ function full(n) {
   return n.toLocaleString('en-US');
 }
 
-// 座標軸的數字：一萬以上用「萬」
-function short(n) {
-  if (Math.abs(n) >= 100000000) return (Math.round(n / 10000000) / 10) + ' 億';
-  if (Math.abs(n) >= 10000) return (Math.round(n / 1000) / 10) + ' 萬';
+// 座標軸的數字：整條軸用同一種寫法，每格一萬以上才用「萬」
+function axisText(n, step) {
+  if (n === 0) return '0';
+  if (step >= 10000000) return (Math.round(n / 10000000) / 10) + ' 億';
+  if (step >= 10000) return (Math.round(n / 1000) / 10) + ' 萬';
   return full(n);
 }
 
-// 0 到 max 之間取整齊的刻度（1、2、5 × 10 的次方）
+// 0 到 max 之間取整齊的刻度（1、2、3、5 × 10 的次方）
 function ticks(max) {
   if (max <= 0) return [0, 1];
-  const rough = max / 3;
+  const rough = max / 4;
   const pow = Math.pow(10, Math.floor(Math.log10(rough)));
-  const step = [1, 2, 5, 10].map(function (m) { return m * pow; }).find(function (s) { return s >= rough; });
+  const step = [1, 2, 3, 5, 10].map(function (m) { return m * pow; }).find(function (s) { return s >= rough; });
   const out = [0];
   while (out[out.length - 1] < max) out.push(out[out.length - 1] + step);
   return out;
@@ -82,7 +83,7 @@ function frame(box, height, max, label, right) {
   const y = function (v) { return m.t + (height - m.t - m.b) * (1 - v / top); };
   ts.forEach(function (t) {
     svg.append(node('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: t === 0 ? 'axis' : 'grid' }));
-    svg.append(node('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }, short(t)));
+    svg.append(node('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }, axisText(t, ts[1] - ts[0])));
   });
   const tip = div('tip');
   tip.hidden = true;
@@ -90,7 +91,7 @@ function frame(box, height, max, label, right) {
   return { W: W, H: height, m: m, svg: svg, y: y, wrap: wrap, tip: tip };
 }
 
-// 直條圖：o = { labels, tipLabels, series: [{ name, cls, values }], everyLabel, label, markMax }
+// 直條圖：o = { labels, tipLabels, series: [{ name, cls, values }], showLabel（第幾格要標文字）, label, markMax }
 export function columnChart(box, o) {
   const all = o.series.flatMap(function (s) { return s.values; });
   const max = Math.max.apply(null, all.concat([0]));
@@ -98,8 +99,8 @@ export function columnChart(box, o) {
   const n = o.labels.length;
   const slot = (f.W - f.m.l - f.m.r) / n;
   const k = o.series.length;
-  const bw = Math.max(2, Math.min(24, (slot * 0.76 - 2 * (k - 1)) / k));
-  const group = bw * k + 2 * (k - 1);
+  const bw = Math.max(2, Math.min(24, slot * 0.76 / k));
+  const group = bw * k;   // 同一個月的兩條貼在一起，才看得出是一組
   let marked = false;
   for (let i = 0; i < n; i++) {
     const x0 = f.m.l + slot * i;
@@ -107,7 +108,7 @@ export function columnChart(box, o) {
     o.series.forEach(function (s, j) {
       const v = s.values[i];
       if (v <= 0) return;
-      const x = start + j * (bw + 2);
+      const x = start + j * bw;
       f.svg.append(node('path', { d: barPath(x, f.y(v), bw, f.y(0) - f.y(v)), class: 'fill ' + s.cls }));
       if (o.markMax && !marked && v === max) {
         marked = true;
@@ -115,7 +116,7 @@ export function columnChart(box, o) {
         f.svg.append(node('text', { x: x + bw / 2, y: f.y(v) - 5, 'text-anchor': anchor, class: 'strong' }, full(v)));
       }
     });
-    if (i % (o.everyLabel || 1) === 0) {
+    if (!o.showLabel || o.showLabel(i)) {
       // 格子很窄時，最左和最右的文字往內靠，才不會被切掉
       const side = slot >= 30 ? 'middle' : i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
       f.svg.append(node('text', { x: side === 'start' ? x0 : side === 'end' ? x0 + slot : x0 + slot / 2, y: f.H - 7, 'text-anchor': side }, o.labels[i]));
@@ -145,7 +146,7 @@ export function lineChart(box, o) {
   const cross = node('line', { y1: f.m.t, y2: f.y(0), class: 'cross' });
   cross.style.display = 'none';
   f.svg.append(cross);
-  const step = Math.max(1, Math.ceil(n / 6));
+  const step = [1, 2, 5, 10].find(function (s) { return s >= (n - 1) / 6; }) || Math.ceil(n / 6);   // 每 1、2、5、10 年標一次
   const slot = (f.W - f.m.l - f.m.r) / Math.max(1, n - 1);
   for (let i = 0; i < n; i++) {
     const last = i === n - 1;
