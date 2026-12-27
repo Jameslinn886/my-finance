@@ -34,6 +34,12 @@ export function monthOf(dateStr) {
   return dateStr.slice(0, 7);
 }
 
+// 記帳、月報、預算一打開先看哪個月：本月有紀錄就看本月，沒有就看最近一個有紀錄的月份
+export function defaultMonth(txs, today) {
+  const now = monthOf(today);
+  return txs.map(function (t) { return monthOf(t.date); }).filter(function (m) { return m <= now; }).sort().pop() || now;
+}
+
 // "2026-12" → "2026-11"
 export function prevMonth(month) {
   let [y, m] = month.split('-').map(Number);
@@ -528,7 +534,7 @@ export function validateInstallment(input) {
 }
 
 // 本息平均攤還。每期利息＝上期未還本金 × 年利率 ÷ 12，四捨五入到整數元。
-// 0 利率：除不盡的零頭放第 1 期；有利率：最後一期補齊
+// 0 利率：除不盡的零頭放第 1 期；有利率：最後一期補齊。每期金額進位後可能提早還完，之後的期數就是 0
 export function installmentPlan(p) {
   const r = p.rateBp / 10000 / 12;
   const base = r === 0 ? Math.floor(p.principal / p.months)
@@ -539,7 +545,7 @@ export function installmentPlan(p) {
     const interest = Math.round(balance * r);
     let payment = base;
     if (r === 0 && n === 1) payment = p.principal - base * (p.months - 1);
-    if (r > 0 && n === p.months) payment = balance + interest;
+    if (r > 0 && (n === p.months || base > balance + interest)) payment = balance + interest;
     const principal = payment - interest;
     balance -= principal;
     rows.push({ n: n, payment: payment, interest: interest, principal: principal, balance: balance });
@@ -582,11 +588,12 @@ export function installmentStatus(p, today) {
   const plan = installmentPlan(p);
   let paid = 0;
   while (paid < p.months && addMonths(p.firstDate, paid) <= today) paid += 1;
+  const remaining = paid === 0 ? p.principal : plan.rows[paid - 1].balance;
+  const more = remaining > 0;
   return {
-    paid: paid, months: p.months, monthly: plan.monthly,
-    remaining: paid === 0 ? p.principal : plan.rows[paid - 1].balance,
-    nextDate: paid < p.months ? addMonths(p.firstDate, paid) : null,
-    nextPayment: paid < p.months ? plan.rows[paid].payment : 0
+    paid: paid, months: p.months, monthly: plan.monthly, remaining: remaining,
+    nextDate: more ? addMonths(p.firstDate, paid) : null,
+    nextPayment: more ? plan.rows[paid].payment : 0
   };
 }
 

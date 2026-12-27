@@ -18,7 +18,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm test
+      - run: npm test 2>&1 | tee test.log
+        shell: bash
+      - name: 列出結果
+        if: always()
+        run: |
+          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "### 計算、AI 格式與 CSV：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log >> "$GITHUB_STEP_SUMMARY"
 
   rules:
     name: 安全規則
@@ -32,4 +37,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: npm run test:rules
+      - run: npm run test:rules 2>&1 | tee test.log
+        shell: bash
+      - name: 列出結果
+        if: always()
+        run: |
+          awk '$2=="tests"{t=$3} $2=="pass"{p=$3} $2=="fail"{f=$3} END{printf "### 資料庫安全規則：%s 項測試，通過 %s，失敗 %s\n", t, p, f}' test.log >> "$GITHUB_STEP_SUMMARY"

@@ -13,7 +13,7 @@ import {
 import { firebaseConfig } from './firebase-config.js';
 import {
   ACCOUNT_TYPES, ACCOUNT_TYPE_ORDER, EXPENSE_CATEGORIES, INCOME_CATEGORIES, TX_TYPES,
-  money, signedMoney, monthOf, validateAccount, validateTransaction, parseBudget,
+  money, signedMoney, monthOf, defaultMonth, validateAccount, validateTransaction, parseBudget,
   balances, txCountByAccount, monthReport, budgetStatus, authErrorText,
   MOODS, hoursOf, parseWage, moodStats, compoundFV, compoundSeries, validateSimulation, latteFactors,
   MARKETS, priceToCents, centsText, holdingsFrom, sharesNeverNegative, validateTrade, portfolio,
@@ -305,7 +305,10 @@ function startLedger() {
   const byCreated = function (a, b) { return (a.createdAt || '').localeCompare(b.createdAt || ''); };
   const byId = function (docs) { return Object.fromEntries(docs.map(function (d) { return [d.id, d]; })); };
   listen('accounts', function (docs) { accounts = docs.sort(byCreated); });
-  listen('transactions', function (docs) { txs = docs; });
+  listen('transactions', function (docs) {
+    txs = docs;
+    if (!loaded.transactions) setMonths(defaultMonth(txs, localToday()));   // 剛打開帳本
+  });
   listen('budgets', function (docs) { budgets = Object.fromEntries(docs.map(function (d) { return [d.id, d.amount]; })); });
   listen('trades', function (docs) { trades = docs; });
   listen('prices', function (docs) { prices = byId(docs); });
@@ -583,11 +586,14 @@ function render() {
   if (v === 'share') renderShare();
 }
 
+// 記帳、月報、預算看同一個月
+function setMonths(month) {
+  ['tx-month', 'report-month', 'budget-month'].forEach(function (id) { $(id).value = month; });
+}
+
 function resetForms() {
-  const month = monthOf(localToday());
   ['tx-date', 'trade-date', 'fx-date', 'ins-first'].forEach(function (id) { $(id).value = localToday(); });
-  $('tx-month').value = month;
-  $('report-month').value = month;
+  setMonths(monthOf(localToday()));
   $('ai-tx-msg').textContent = TX_AI_HINT;
   $('review-msg').textContent = REVIEW_HINT;
   $('quote-msg').hidden = true;
@@ -717,7 +723,7 @@ $('tx-form').addEventListener('submit', async function (event) {
       updateDoc(ledgerDoc('wishlist', wish.id), { status: 'bought', endedAt: localToday() }).catch(function (e) { toast(dbError(e)); });
     }
     toast('已新增' + TX_TYPES[t.type] + ' ' + money(t.amount) + ' 元' + note);
-    $('tx-month').value = monthOf(t.date);
+    setMonths(monthOf(t.date));
     renderTxList();
   });
 });
@@ -923,7 +929,7 @@ $('import-save').addEventListener('click', async function () {
     return showError(box, dbError(failed), null);
   }
   closeImport();
-  $('tx-month').value = monthOf(chosen.map(function (t) { return t.date; }).sort().pop());
+  setMonths(monthOf(chosen.map(function (t) { return t.date; }).sort().pop()));
   renderTxList();
   toast('已匯入 ' + chosen.length + ' 筆');
 });
@@ -948,8 +954,8 @@ async function askGemini(content, options) {
   }
 }
 
-function jsonMode(schema) {
-  return { generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0 } };
+function jsonMode(schema, temperature) {
+  return { generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: temperature || 0 } };
 }
 
 // ================= Story #8、#9：AI 填記帳表單 =================
@@ -1193,10 +1199,11 @@ $('review-btn').addEventListener('click', async function () {
   msg.textContent = REVIEW_HINT;
   renderReview(month);
   try {
-    // 數字和月報對不起來就不採用，重試一次
-    let result = null;
-    for (let i = 0; i < 2 && !result; i++) {
-      result = parseReview(await askGemini(reviewPrompt(stats), jsonMode(REVIEW_SCHEMA)), stats);
+    // 數字和月報對不起來就不採用，再請它重寫一次
+    let result = parseReview(await askGemini(reviewPrompt(stats), jsonMode(REVIEW_SCHEMA)), stats);
+    if (!result) {
+      const again = '\n上一次寫了統計裡沒有的數字。這次只用統計裡的數字，沒把握就不要寫數字。';
+      result = parseReview(await askGemini(reviewPrompt(stats) + again, jsonMode(REVIEW_SCHEMA, 0.5)), stats);
     }
     if (!result) throw new Error('回顧的格式或數字不符合月報');
     if (!ledger || ledger.uid !== target) return;   // 等待時已經換到別的帳本
@@ -1213,10 +1220,10 @@ $('review-btn').addEventListener('click', async function () {
 
 // ================= Story #6：預算 =================
 
+$('budget-month').addEventListener('change', renderBudgets);
+
 function renderBudgets() {
-  const month = monthOf(localToday());
-  $('budget-title').textContent = '本月預算（' + monthLabel(month) + '）';
-  const status = budgetStatus(budgets, txs, month);
+  const status = budgetStatus(budgets, txs, $('budget-month').value || monthOf(localToday()));
   const ul = $('budget-list');
   if (ul.contains(document.activeElement)) return;   // 正在輸入時不要重畫，避免打字打到一半被清掉
   ul.replaceChildren();
@@ -1431,6 +1438,7 @@ $('quote-form').addEventListener('submit', async function (event) {
   const jobs = rows.map(function (r) { return { row: r, url: code === '' ? defaultQuoteUrl(r) : $('quote-url').value.trim() }; });
   if (jobs.some(function (j) { return !isHttpsUrl(j.url); })) { msg.textContent = '請貼上 https:// 開頭的網址'; return; }
   const btn = $('quote-btn');
+  const target = ledger.uid;
   btn.disabled = true;
   quotes = [];
   const failed = [];
@@ -1447,9 +1455,9 @@ $('quote-form').addEventListener('submit', async function (event) {
         limited = limited || isRateLimited(e);
         r = { error: true };
       }
+      if (!ledger || ledger.uid !== target) return;   // 等待時已經換到別的帳本
       if (r.error) failed.push(j.row.code);
       else quotes.push(Object.assign({ code: j.row.code, url: j.url, quote: r.quote, warning: r.warning }, r.value));
-      if (!ledger) return;
       renderQuotes(stockNow());
     }
   } finally {
@@ -1560,7 +1568,9 @@ $('ins-form').addEventListener('submit', function (event) {
   $('ins-monthly').textContent = money(p.monthly) + ' 元';
   $('ins-total').textContent = money(p.total) + ' 元';
   $('ins-apr').textContent = p.aprPct.toFixed(2) + '%';
-  const odd = p.first !== p.monthly ? '第 1 期 ' + money(p.first) + ' 元。' : p.last !== p.monthly ? '最後一期 ' + money(p.last) + ' 元。' : '';
+  const paidOff = p.rows.findIndex(function (x) { return x.balance === 0; }) + 1;
+  const odd = paidOff < p.rows.length ? '每期進位到整數元，第 ' + paidOff + ' 期就還完。'
+    : p.first !== p.monthly ? '第 1 期 ' + money(p.first) + ' 元。' : p.last !== p.monthly ? '最後一期 ' + money(p.last) + ' 元。' : '';
   $('ins-note').textContent = p.extra === 0
     ? '和一次付清一樣，沒有多付。' + odd
     : '比一次付清多付 ' + money(p.extra) + ' 元（利息 ' + money(p.interest) + '＋手續費 ' + money(insInput.fee) + '）。' + odd;
@@ -1651,11 +1661,12 @@ function itemValueText(item) {
 }
 
 function renderHealth() {
-  const empty = txs.length === 0;
+  const hs = healthNow();
+  const empty = hs.months === 0;
   $('hs-empty').hidden = !empty;
+  $('hs-empty').textContent = txs.length === 0 ? '還沒有記帳，記一個月之後再來看分數。' : '最近 3 個月沒有記帳，算不出分數。';
   $('hs-body').hidden = empty;
   if (!empty) {
-    const hs = healthNow();
     $('hs-total').textContent = hs.total;
     $('hs-note').textContent = hs.months >= 3
       ? '用最近 3 個完整月份計算：收入 ' + money(hs.income) + '、支出 ' + money(hs.expense) + '（平均每月 ' + money(hs.avgExpense) + '）'

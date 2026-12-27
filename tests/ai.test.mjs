@@ -60,7 +60,8 @@ test('#9 照片：只收 5 MB 以內的 JPG、PNG', function () {
 test('#21 AI 讀股價：檢查代號、價格、日期', function () {
   const h = { code: '2330', name: '台積電', currency: 'TWD', avgCents: 215000 };
   const q = function (o) { return ai.parseQuote(J(Object.assign({ found: true, code: '2330', price: 2300.5, asOf: '2026-12-16' }, o)), h, TODAY); };
-  assert.deepEqual(q({}), { value: { priceCents: 230050, asOf: '2026-12-16' }, quote: '', warning: '' });
+  assert.deepEqual(q({ quote: '2,300.50 12/16' }), { value: { priceCents: 230050, asOf: '2026-12-16' }, quote: '2,300.50 12/16', warning: '' });
+  ['', '收盤12/16 13:30', '2,300 12/16'].forEach(function (s) { assert.equal(q({ quote: s }).warning, '原文裡沒有這個價格，請打開網頁對照', s); });
   assert.equal(q({ asOf: null }).value.asOf, TODAY);
   assert.equal(q({ price: '2,300.5' }).value.priceCents, 230050);
   [{ found: false }, { code: '0050' }, { price: 0 }, { price: 'N/A' }, { asOf: '2026-10-01' }, { asOf: '2026-12-18' }].forEach(function (o) {
@@ -91,6 +92,8 @@ test('#16 數字要和月報一致，不一致就不採用', function () {
   const bad = Object.assign({}, good, { suggestions: ['每月省下 3,333 元', 'b', 'c'] });
   assert.equal(ai.parseReview(J(bad), STATS), null);
   assert.deepEqual(ai.unknownNumbers(['省下 3,333 元'], STATS), ['3333']);
+  assert.deepEqual(ai.unknownNumbers(['比 11 月多', '2027 年 1 月先設預算', '2025年'], STATS), []);
+  assert.deepEqual(ai.unknownNumbers(['13 月', '2030 年', '多花 11 元'], STATS), ['13 月', '2030 年', '11']);
   assert.equal(ai.parseReview(J({ observations: ['a'], suggestions: ['b', 'c', 'd'] }), STATS), null);
   assert.equal(ai.parseReview('抱歉', STATS), null);
 });

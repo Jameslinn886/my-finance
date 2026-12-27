@@ -98,6 +98,14 @@ test('#5 圖表：每天支出與近 6 個月收支', function () {
   assert.equal(c.daysInMonth('2028-02'), 29);
 });
 
+test('#3 #5 #6 剛打開看哪個月：本月沒紀錄就看最近一個有紀錄的月份', function () {
+  assert.equal(c.defaultMonth(REPORT_TX, '2026-12-27'), '2026-12');
+  assert.equal(c.defaultMonth(REPORT_TX, '2027-01-06'), '2026-12');
+  assert.equal(c.defaultMonth(REPORT_TX.concat([ex(100, '2027-01-05', '飲食')]), '2027-01-06'), '2027-01');
+  assert.equal(c.defaultMonth([ex(100, '2027-03-01', '飲食')], '2027-01-06'), '2027-01');   // 只有未來的紀錄
+  assert.equal(c.defaultMonth([], '2027-01-06'), '2027-01');
+});
+
 test('#6 預算：80% 變黃、超過變紅', function () {
   const t = [ex(4800, '2026-12-05', '飲食')];
   assert.deepEqual(c.budgetStatus({ 飲食: 6000 }, t, '2026-12')[0], { category: '飲食', budget: 6000, spent: 4800, pct: 80, level: 'warn', over: 0 });
@@ -195,6 +203,17 @@ test('#18 分期試算：本息平均攤還', function () {
   assert.equal(p.rows[35].balance, 0);
   assert.equal(p.rows.reduce(function (s, r) { return s + r.principal; }, 0), 300000);
   assert.equal(c.installmentPlan({ principal: 1200000, months: 84, rateBp: 250, fee: 0 }).monthly, 15587);
+});
+
+test('#18 分期試算：金額小、期數多時提早還完，不會變成負數', function () {
+  [{ principal: 100, months: 60, rateBp: 300, fee: 0 }, { principal: 10000, months: 360, rateBp: 250, fee: 0 }, { principal: 10, months: 360, rateBp: 300, fee: 0 }].forEach(function (x) {
+    const p = c.installmentPlan(x);
+    assert.ok(p.rows.every(function (r) { return r.balance >= 0 && r.payment >= 0 && r.principal >= 0; }), JSON.stringify(x));
+    assert.equal(p.rows.reduce(function (s, r) { return s + r.principal; }, 0), x.principal);
+    assert.equal(p.rows[p.rows.length - 1].balance, 0);
+  });
+  const early = c.installmentStatus({ principal: 100, months: 60, rateBp: 300, fee: 0, firstDate: '2020-01-10' }, '2024-06-01');
+  assert.deepEqual([early.remaining, early.nextDate, early.nextPayment], [0, null, 0]);   // 還完就沒有下一期
 });
 
 test('#18 分期試算：不合格的輸入', function () {

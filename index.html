@@ -230,7 +230,10 @@
       <!-- ===== Story #6：預算 ===== -->
       <section id="view-budget" class="view" hidden>
         <div class="panel">
-          <h2 id="budget-title">本月預算</h2>
+          <div class="panel-head">
+            <h2>每月預算</h2>
+            <input id="budget-month" type="month" aria-label="月份">
+          </div>
           <p class="muted small">每個支出分類設一個月預算，留空代表不設。用到 80% 會變黃，超過會變紅。</p>
           <form id="budget-form" novalidate>
             <ul id="budget-list" class="budgets"></ul>
