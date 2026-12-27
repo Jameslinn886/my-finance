@@ -1767,7 +1767,7 @@ function renderWishes() {
       if (left > 0) right.append(button('link-btn write', '放棄', function () { skipWish(w); }));
       else right.append(button('link-btn write', '買了', function () { buyWish(w); }), button('link-btn write', '不買了', function () { skipWish(w); }));
     } else {
-      meta = (w.status === 'bought' ? '買了' : '沒有買') + '（' + w.endedAt + '）';
+      meta = (w.status === 'bought' ? '買了' : '沒有買') + '（' + slashDate(w.endedAt) + '）';
       right.append(button('link-btn danger write', '刪除', function () { removeAfterConfirm('要從清單刪除「' + w.name + '」嗎？', 'wishlist', w.id); }));
     }
     main.append(el('div', 'title', w.name), el('div', 'meta', '加入於 ' + slashDate(w.addedAt) + '・' + meta));
