@@ -1,4 +1,4 @@
-// 計算測試：數字都來自 docs/PRD.md 的驗收條件與期末報告範本的測試資料。執行：npm test
+// 計算測試：數字都來自各階段的驗收條件（docs/stage-*.md）與期末報告範本的測試資料。執行：npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../calc.js';

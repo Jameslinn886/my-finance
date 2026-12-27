@@ -1,4 +1,4 @@
-// 匯入 CSV 的測試，例子和 docs/PRD.md 的 Story #23 相同。執行：npm test
+// 匯入 CSV 的測試，例子和 docs/stage-3.md 的 Story #23 相同。執行：npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toCsv, txCsvRows } from '../calc.js';
